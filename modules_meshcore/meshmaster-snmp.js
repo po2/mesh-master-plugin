@@ -251,10 +251,9 @@ function NativeTransport(onPacket, onError) {
 // Protocol on stdin:  "<ip> <port> <base64>"  /  "QUIT";  stdout: "READY", "PKT <ip> <base64>", "ERR <text>"
 var RELAY_PS = [
     "$ErrorActionPreference = 'Stop'",
-    "$u = New-Object System.Net.Sockets.UdpClient(0)",
-    "try { [void]$u.Client.IOControl(-1744830452, [byte[]](0,0,0,0), $null) } catch { }",
-    "try { $u.Client.ReceiveBufferSize = 1048576 } catch { }",
-    // [Console]::In.ReadLineAsync() runs synchronously in .NET Framework (it would block the loop): use the raw stream
+    // One socket per printer, connected to it (like UdpClient.Connect in a manual test): some firewalls
+    // only pass replies to a connected socket.
+    "$socks = @{}; $nIn = 0; $nSent = 0; $nErr = 0; $nRecv = 0",
     "$in = New-Object System.IO.StreamReader([Console]::OpenStandardInput()); $out = [Console]::Out",
     "$ep = New-Object System.Net.IPEndPoint([System.Net.IPAddress]::Any, 0)",
     "$t = $in.ReadLineAsync()",
@@ -263,16 +262,29 @@ var RELAY_PS = [
     "  $busy = $false",
     "  while ($t.IsCompleted) {",
     "    $l = $t.Result",
-    "    if (($l -eq $null) -or ($l -eq 'QUIT')) { $u.Close(); exit 0 }",
+    "    if (($l -eq $null) -or ($l -eq 'QUIT')) { foreach ($x in $socks.Values) { try { $x.Close() } catch { } }; exit 0 }",
+    "    $nIn++",
     "    $p = $l.Split(' ')",
-    "    if ($p.Length -eq 3) { try { $b = [Convert]::FromBase64String($p[2]); [void]$u.Send($b, $b.Length, $p[0], [int]$p[1]) } catch { $out.WriteLine('ERR ' + $_.Exception.Message) } }",
+    "    if ($p.Length -eq 3) {",
+    "      try {",
+    "        $key = $p[0] + ':' + $p[1]; $x = $socks[$key]",
+    "        if ($x -eq $null) {",
+    "          $x = New-Object System.Net.Sockets.UdpClient",
+    "          try { [void]$x.Client.IOControl(-1744830452, [byte[]](0,0,0,0), $null) } catch { }",
+    "          $x.Connect($p[0], [int]$p[1]); $socks[$key] = $x",
+    "        }",
+    "        $b = [Convert]::FromBase64String($p[2]); [void]$x.Send($b, $b.Length); $nSent++",
+    "      } catch { $nErr++; $out.WriteLine('ERR ' + $p[0] + ': ' + $_.Exception.Message) }",
+    "    }",
     "    $t = $in.ReadLineAsync(); $busy = $true",
     "  }",
-    "  while ($u.Available -gt 0) {",
-    "    try { $r = $u.Receive([ref]$ep); $out.WriteLine('PKT ' + $ep.Address.ToString() + ' ' + [Convert]::ToBase64String($r)) } catch { }",
-    "    $busy = $true",
+    "  foreach ($x in @($socks.Values)) {",
+    "    while ($x.Available -gt 0) {",
+    "      try { $r = $x.Receive([ref]$ep); $nRecv++; $out.WriteLine('PKT ' + $ep.Address.ToString() + ' ' + [Convert]::ToBase64String($r)) } catch { break }",
+    "      $busy = $true",
+    "    }",
     "  }",
-    "  if ($busy) { $out.Flush() } else { Start-Sleep -Milliseconds 5 }",
+    "  if ($busy) { $out.WriteLine('STAT ' + $nIn + ' ' + $nSent + ' ' + $nErr + ' ' + $nRecv); $out.Flush() } else { Start-Sleep -Milliseconds 5 }",
     "}"
 ].join('\r\n');
 
@@ -300,6 +312,7 @@ function RelayTransport(cmd, onPacket, onError) {
                 self.buf = self.buf.substring(nl + 1);
                 if (line === 'READY') { finish(null); continue; }
                 if (line.indexOf('PKT ') === 0) { var sp = line.indexOf(' ', 4); if (sp > 0) onPacket(b64dec(line.substring(sp + 1)), line.substring(4, sp)); continue; }
+                if (line.indexOf('STAT ') === 0) { var n = line.substring(5).split(' '); self.relayStats = { lines: +n[0], sent: +n[1], errors: +n[2], received: +n[3] }; continue; }
                 if (line.indexOf('ERR ') === 0) onError(line.substring(4));
             }
         });
@@ -534,7 +547,7 @@ function scan(options, callback) {
                         var st = s.stats, resp = [];
                         for (var rip in st.responders) resp.push(rip);
                         resp.sort(function (a, b) { return ipToInt(a) - ipToInt(b); });
-                        result.stats = { transport: st.transport, sent: st.sent, sendErrors: st.sendErrors, received: st.received, decodeErrors: st.decodeErrors, unmatched: st.unmatched, socketErrors: st.socketErrors, responders: resp.slice(0, 100), responderCount: resp.length };
+                        result.stats = { relay: (s.transport && s.transport.relayStats) || null, transport: st.transport, sent: st.sent, sendErrors: st.sendErrors, received: st.received, decodeErrors: st.decodeErrors, unmatched: st.unmatched, socketErrors: st.socketErrors, responders: resp.slice(0, 100), responderCount: resp.length };
                         s.close();
                         delete activeSessions[sid];
                         result.durationMs = Date.now() - result.started;

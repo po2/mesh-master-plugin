@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.3
+- PowerShell UDP relay koristi zaseban socket povezan (Connect) na svaki pisač, kao ručni test koji radi; neki firewalli propuštaju odgovore samo povezanom socketu.
+- Relay javlja koliko je upita primio i poslao, koliko je bilo grešaka i koliko je odgovora stiglo (prikazano u dijagnostici).
+
 ## 0.3.2
 - Ispravak: na Windows računalima skeniranje pisača nije primalo nijedan SNMP odgovor. Windows UDP socket ICMP „port unreachable“ od skeniranih računala bez SNMP-a javlja kao grešku pri primanju (WSAECONNRESET) i socket agenta nakon toga ne prima pakete. Na Windowsima UDP sada šalje i prima mali PowerShell proces s isključenim tim ponašanjem (SIO_UDP_CONNRESET); ako se ne pokrene, koristi se socket agenta.
 - Dijagnostika prikazuje i koji je UDP način korišten.

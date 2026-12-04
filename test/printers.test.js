@@ -71,7 +71,7 @@ test('base64 + PowerShell encoding', () => {
     }
     assert.strictEqual(S.psEncode(S.RELAY_PS), Buffer.from(S.RELAY_PS, 'utf16le').toString('base64'));
     assert.ok(S.psEncode(S.RELAY_PS).length < 30000, 'fits the Windows command line');
-    assert.ok(S.RELAY_PS.includes('-1744830452'), 'SIO_UDP_CONNRESET off');
+    assert.ok(S.RELAY_PS.includes('-1744830452') && S.RELAY_PS.includes('.Connect('), 'connected sockets, SIO_UDP_CONNRESET off');
 });
 
 test('scanner through the UDP relay process (Windows path)', async () => {
@@ -83,6 +83,7 @@ test('scanner through the UDP relay process (Windows path)', async () => {
     try {
         const r = await new Promise((res) => S.scan({ ranges: '127.0.0.1-127.0.0.6', port: 16172, timeout: 300, relayCommand: relay }, res));
         assert.strictEqual(r.stats.transport, 'powershell');
+        assert.ok(r.stats.relay.sent > 0 && r.stats.relay.sent === r.stats.relay.lines && r.stats.relay.received > 0, JSON.stringify(r.stats));
         assert.deepStrictEqual(r.printers.map((p) => [p.ip, p.serial]), [['127.0.0.2', 'PHBQK12345'], ['127.0.0.3', 'L1234B5678'], ['127.0.0.4', 'VCF8Z00123']]);
         // relay that cannot start -> falls back to the native socket
         const r2 = await new Promise((res) => S.scan({ ranges: '127.0.0.2', port: 16172, timeout: 300, relayCommand: ['/nonexistent/powershell', ['powershell']] }, res));
