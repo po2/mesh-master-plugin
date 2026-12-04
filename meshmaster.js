@@ -6,7 +6,7 @@
  *
  * Flow:
  *   browser  --{action:'plugin', pluginaction:'runTask'|'runCustom'}-->  server (serveraction, rights check)
- *   server   --{action:'plugin', pluginaction:'runScript', scripts}-->   agent (modules_meshcore/meshmaster.js)
+ *   server   --{action:'plugin', pluginaction:'runScript'|'snmpScan'}-->  agent (modules_meshcore/meshmaster.js)
  *   agent    --{action:'plugin', pluginaction:'scriptResult'}-->         server (parse output)
  *   server   --{action:'plugin', method:'taskResult'}-->                 browser (pluginHandler.meshmaster.taskResult)
  */
@@ -29,7 +29,7 @@ module.exports.meshmaster = function (parent) {
 
     // Functions sent to the browser (they are serialized with toString(), so they
     // must not use anything from this file's scope).
-    obj.exports = ['onDeviceRefreshEnd', 'taskResult', 'buildUi', 'runTask', 'runCustom', 'render', 'renderMonitors', 'esc', 'copyJson'];
+    obj.exports = ['onDeviceRefreshEnd', 'taskResult', 'buildUi', 'runTask', 'runCustom', 'render', 'renderMonitors', 'renderPrinters', 'scanPrinters', 'esc', 'copyJson', 'downloadCsv'];
 
     function log(msg) { try { obj.meshServer.debug('plugins', 'meshmaster: ' + msg); } catch (ex) { } }
 
@@ -79,7 +79,8 @@ module.exports.meshmaster = function (parent) {
      * the parsed result, or with { status: 'error' } on timeout.
      * Returns null on success or an error string (agent offline...).
      */
-    obj.dispatch = function (nodeid, taskId, scripts, timeout, done) {
+    // payload: { scripts } for script tasks, or { pluginaction: 'snmpScan', options } for agent actions
+    obj.dispatch = function (nodeid, taskId, payload, timeout, done) {
         const agent = obj.meshServer.webserver.wsagents[nodeid];
         if (agent == null) return 'Agent nije spojen (uređaj je offline).';
         const reqId = crypto.randomBytes(12).toString('hex');
@@ -92,13 +93,26 @@ module.exports.meshmaster = function (parent) {
             }, (timeout + 20) * 1000)
         };
         try {
-            agent.send(JSON.stringify({ action: 'plugin', plugin: 'meshmaster', pluginaction: 'runScript', reqId: reqId, timeout: timeout, scripts: scripts }));
+            const msg = { action: 'plugin', plugin: 'meshmaster', pluginaction: payload.pluginaction || 'runScript', reqId: reqId, timeout: timeout };
+            if (payload.scripts) msg.scripts = payload.scripts;
+            if (payload.options) msg.options = payload.options;
+            agent.send(JSON.stringify(msg));
         } catch (ex) {
             clearTimeout(obj.pending[reqId].timer);
             delete obj.pending[reqId];
             return 'Slanje agentu nije uspjelo: ' + ex;
         }
         return null;
+    };
+
+    // Payload sent to the agent for a predefined task, with validated options. Returns { payload, timeout } or { error }.
+    obj.taskPayload = function (task, options) {
+        if (typeof task.agentRequest === 'function') {
+            const v = task.validateOptions ? task.validateOptions(options) : { options: {} };
+            if (v.error) return { error: v.error };
+            return { payload: task.agentRequest(v.options), timeout: task.timeout || 60, options: v.options };
+        }
+        return { payload: { scripts: task.scripts }, timeout: task.timeout || 60 };
     };
 
     function audit(user, node, msg) {
@@ -154,12 +168,14 @@ module.exports.meshmaster = function (parent) {
 
         if ((typeof nodeid !== 'string') || (nodeid.length > 256)) return reply({ status: 'error', error: 'Neispravan uređaj.' });
 
-        let scripts = null, timeout = 60;
+        let payload = null, timeout = 60;
         if (command.pluginaction === 'runTask') {
             const task = tasks[taskId];
             if (task == null) return reply({ status: 'error', error: 'Nepoznat zadatak: ' + taskId });
-            scripts = task.scripts;
-            timeout = task.timeout || 60;
+            const tp = obj.taskPayload(task, command.options);
+            if (tp.error) return reply({ status: 'error', error: tp.error });
+            payload = tp.payload;
+            timeout = tp.timeout;
         } else {
             // Arbitrary scripts: site administrators only.
             if (user.user.siteadmin !== SITERIGHT_ADMIN) return reply({ status: 'error', error: 'Prilagođene skripte smiju pokretati samo administratori servera.' });
@@ -167,7 +183,7 @@ module.exports.meshmaster = function (parent) {
             const d = { shell: command.shell, script: command.script };
             const c = (command.shell === 'powershell' || command.shell === 'cmd') ? customScripts(d, null, command.timeout) : customScripts(null, d, command.timeout);
             if (c.error) return reply({ status: 'error', error: c.error });
-            scripts = c.scripts;
+            payload = { scripts: c.scripts };
             timeout = c.timeout;
         }
 
@@ -175,7 +191,7 @@ module.exports.meshmaster = function (parent) {
             if ((node == null) || !visible) return reply({ status: 'error', error: 'Uređaj nije pronađen.' });
             if (!canRun(rights)) return reply({ status: 'error', error: 'Nemate pravo pokretanja naredbi na ovom uređaju.' });
 
-            const err = obj.dispatch(nodeid, taskId, scripts, timeout, function (result) { reply(result); });
+            const err = obj.dispatch(nodeid, taskId, payload, timeout, function (result) { reply(result); });
             if (err) return reply({ status: 'error', error: err });
             if (taskId === '_custom') audit(user.user, node, 'prilagođena skripta (' + command.shell + ')');
             log('run ' + taskId + ' on ' + nodeid + ' by ' + user.user._id);
@@ -220,6 +236,9 @@ module.exports.meshmaster = function (parent) {
             + '</style>';
         h += '<div class="mmSec"><b>Monitori</b> &nbsp; <input type="button" value="Dohvati monitore" onclick="pluginHandler.meshmaster.runTask(\'monitors\')" />';
         h += ' <span id="mmStatus_monitors" class="mmMuted"></span><div id="mmOut_monitors"></div></div>';
+        h += '<div class="mmSec"><b>Pisači u mreži (SNMP)</b> &nbsp; Mreža: <input id="mmRanges" type="text" size="36" placeholder="prazno = lokalna mreža ovog računala" />';
+        h += ' Community: <input id="mmCommunity" type="text" size="10" value="public" /> <input type="button" value="Skeniraj" onclick="pluginHandler.meshmaster.scanPrinters()" />';
+        h += ' <span id="mmStatus_printers" class="mmMuted"></span><div id="mmOut_printers"></div></div>';
         if (isAdmin) {
             h += '<div class="mmSec"><b>Prilagođena skripta</b> <span class="mmMuted">(samo administratori)</span><br />';
             h += '<select id="mmShell"><option value="powershell">PowerShell (Windows)</option><option value="cmd">cmd (Windows)</option><option value="sh">sh (Linux/macOS)</option><option value="bash">bash (Linux/macOS)</option></select>';
@@ -239,10 +258,14 @@ module.exports.meshmaster = function (parent) {
         return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     };
 
-    obj.runTask = function (taskId) {
+    obj.runTask = function (taskId, options) {
         var st = document.getElementById('mmStatus_' + taskId);
         if (st) st.innerHTML = 'Šaljem zahtjev...';
-        meshserver.send({ action: 'plugin', plugin: 'meshmaster', pluginaction: 'runTask', taskId: taskId, nodeid: window.meshmasterState.node });
+        meshserver.send({ action: 'plugin', plugin: 'meshmaster', pluginaction: 'runTask', taskId: taskId, nodeid: window.meshmasterState.node, options: options || {} });
+    };
+
+    obj.scanPrinters = function () {
+        pluginHandler.meshmaster.runTask('printers', { ranges: document.getElementById('mmRanges').value, community: document.getElementById('mmCommunity').value });
     };
 
     obj.runCustom = function () {
@@ -266,7 +289,7 @@ module.exports.meshmaster = function (parent) {
         var mm = pluginHandler.meshmaster, e = mm.esc;
         var st = document.getElementById('mmStatus_' + msg.taskId), out = document.getElementById('mmOut_' + msg.taskId);
         if (st == null || out == null) return;
-        if (msg.status == 'running') { st.innerHTML = 'Izvršavam na uređaju...'; return; }
+        if (msg.status == 'running') { st.innerHTML = (msg.taskId == 'printers') ? 'Skeniram mrežu (može potrajati do minute)...' : 'Izvršavam na uređaju...'; return; }
         var info = msg.time ? msg.time.toLocaleString() : '';
         if (msg.platform) info += ' · ' + e(msg.platform);
         if (msg.durationMs != null) info += ' · ' + (msg.durationMs / 1000).toFixed(1) + ' s';
@@ -275,6 +298,7 @@ module.exports.meshmaster = function (parent) {
         var h = '';
         if (msg.status == 'error') h += '<div class="mmErr"><b>Greška:</b> ' + e(msg.error) + '</div>';
         if (msg.data && msg.taskId == 'monitors') h += mm.renderMonitors(msg.data);
+        if (msg.data && msg.taskId == 'printers') h += mm.renderPrinters(msg.data);
         if (msg.stdout) h += '<div><b>Izlaz:</b></div><pre>' + e(msg.stdout) + '</pre>';
         if (msg.stderr) h += '<details><summary>stderr</summary><pre>' + e(msg.stderr) + '</pre></details>';
         out.innerHTML = h;
@@ -311,6 +335,54 @@ module.exports.meshmaster = function (parent) {
         }
         h += '<input type="button" value="Kopiraj JSON" onclick="pluginHandler.meshmaster.copyJson(\'monitors\')" />';
         return h;
+    };
+
+    obj.renderPrinters = function (d) {
+        var e = pluginHandler.meshmaster.esc, h = '';
+        h += '<div class="mmMuted">Skenirano ' + (d.scanned || 0) + ' adresa (' + e((d.ranges || []).join(', ')) + ')' + (d.notes && d.notes.length ? ' · ' + e(d.notes.join('; ')) : '') + '</div>';
+        var ps = d.printers || [];
+        if (ps.length == 0) {
+            h += '<p>Nije pronađen nijedan pisač. Provjerite je li SNMP uključen na pisačima i je li community ispravan.</p>';
+        } else {
+            h += '<table><tr><th>IP</th><th>Proizvođač</th><th>Model</th><th>Serijski broj</th><th>Ukupno ispisa</th><th>Toneri / potrošni</th><th>Naziv</th><th>Lokacija</th><th>MAC</th></tr>';
+            for (var i = 0; i < ps.length; i++) {
+                var p = ps[i], sup = '';
+                for (var j = 0; j < (p.supplies || []).length; j++) {
+                    var s = p.supplies[j], pct = s.percent;
+                    sup += (j ? '<br />' : '') + e(s.name) + ': ' + (pct != null ? '<b style="color:' + (pct <= 10 ? '#c00' : (pct <= 25 ? '#c80' : 'inherit')) + '">' + pct + '%</b>' : (s.level == -3 ? 'ima' : '<span class="mmMuted">nepoznato</span>'));
+                }
+                h += '<tr><td><a href="http://' + e(p.ip) + '/" target="_blank" rel="noopener">' + e(p.ip) + '</a></td><td>' + e(p.manufacturer) + '</td><td>' + e(p.model) + '</td><td>' + e(p.serial) + '</td>'
+                    + '<td style="text-align:right">' + (p.pageCount != null ? e(p.pageCount) : '') + (p.markers ? '<br /><span class="mmMuted" style="font-size:11px">' + e(p.markers.join(' / ')) + '</span>' : '') + '</td>'
+                    + '<td style="font-size:12px">' + sup + '</td><td>' + e(p.sysName) + '</td><td>' + e(p.location) + '</td><td style="font-size:12px">' + e(p.mac) + '</td></tr>';
+            }
+            h += '</table>';
+        }
+        if (d.others && d.others.length) {
+            h += '<details><summary>Drugi SNMP uređaji (' + d.others.length + ')</summary><table><tr><th>IP</th><th>Naziv</th><th>Opis</th></tr>';
+            for (var k = 0; k < d.others.length; k++) h += '<tr><td>' + e(d.others[k].ip) + '</td><td>' + e(d.others[k].sysName) + '</td><td>' + e(d.others[k].sysDescr) + '</td></tr>';
+            h += '</table></details>';
+        }
+        if (ps.length) h += '<input type="button" value="Preuzmi CSV" onclick="pluginHandler.meshmaster.downloadCsv(\'printers\')" /> ';
+        h += '<input type="button" value="Kopiraj JSON" onclick="pluginHandler.meshmaster.copyJson(\'printers\')" />';
+        return h;
+    };
+
+    // CSV of the printers found by this device (built in the browser, Excel format: ';' + BOM)
+    obj.downloadCsv = function (taskId) {
+        var r = (window.meshmasterState.results[window.meshmasterState.node] || {})[taskId];
+        if (r == null || r.data == null) return;
+        var cell = function (v) { if (v == null) return ''; var s = String(v); if (/^[=+\-@]/.test(s)) s = "'" + s; return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+        var lines = [['IP adresa', 'Proizvođač', 'Model', 'Serijski broj', 'Ukupno ispisa', 'Brojači po markerima', 'Toneri / potrošni materijal', 'Naziv (sysName)', 'Lokacija', 'MAC', 'SNMP'].join(';')];
+        var ps = r.data.printers || [];
+        for (var i = 0; i < ps.length; i++) {
+            var p = ps[i];
+            lines.push([p.ip, p.manufacturer, p.model, p.serial, p.pageCount, (p.markers || []).join(' / '), p.suppliesText, p.sysName, p.location, p.mac, p.snmpVersion].map(cell).join(';'));
+        }
+        var blob = new Blob(['\ufeff' + lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'pisaci-' + new Date().toISOString().substring(0, 10) + '.csv';
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
     };
 
     obj.copyJson = function (taskId) {

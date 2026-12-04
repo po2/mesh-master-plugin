@@ -35,6 +35,11 @@
         <label>Zadatak: <select id="task" onchange="taskChanged()"></select></label>
         <label>Grupa uređaja: <select id="mesh"><option value="*">Sve grupe</option></select></label>
     </div>
+    <div id="printersBox" style="display:none">
+        <div class="row"><label>SNMP community: <input id="community" type="text" value="public" size="14" /></label>
+            <label>Mreža: <input id="ranges" type="text" size="44" placeholder="prazno = lokalna mreža svakog računala (/24)" /></label></div>
+        <div class="row muted">Svako odabrano računalo skenira svoju mrežu, pa je dovoljno odabrati jedno računalo po lokaciji/mreži (npr. jednu grupu). Isti pisač koji vidi više računala u CSV-u je samo jednom.</div>
+    </div>
     <div id="customBox" style="display:none">
         <div class="row"><label>Naziv posla: <input id="title" type="text" size="40" placeholder="npr. Popis instaliranog softvera" /></label>
             <label>Timeout (s): <input id="timeout" type="number" value="120" min="5" max="3600" style="width:70px" /></label></div>
@@ -75,7 +80,11 @@ function post(params) {
         .then(function (r) { return r.json(); });
 }
 
-function taskChanged() { document.getElementById('customBox').style.display = (document.getElementById('task').value == '_custom') ? '' : 'none'; }
+function taskChanged() {
+    var t = document.getElementById('task').value;
+    document.getElementById('customBox').style.display = (t == '_custom') ? '' : 'none';
+    document.getElementById('printersBox').style.display = (t == 'printers') ? '' : 'none';
+}
 
 function init() {
     get('groups').then(function (d) {
@@ -91,6 +100,7 @@ function init() {
 function startJob() {
     var msg = document.getElementById('startMsg');
     var p = { api: 'start', taskId: document.getElementById('task').value, meshid: document.getElementById('mesh').value, runOffline: document.getElementById('runOffline').checked ? '1' : '0' };
+    if (p.taskId == 'printers') { p.community = document.getElementById('community').value; p.ranges = document.getElementById('ranges').value; }
     if (p.taskId == '_custom') {
         p.title = document.getElementById('title').value; p.timeout = document.getElementById('timeout').value;
         p.winShell = document.getElementById('winShell').value; p.winScript = document.getElementById('winScript').value;
@@ -163,6 +173,18 @@ function monitorSummary(n) {
     return h;
 }
 
+function printerSummary(n) {
+    var d = n.data || {}, ps = d.printers || [];
+    var h = '<span class="muted">' + esc((d.ranges || []).join(', ')) + ' · ' + (d.scanned || 0) + ' adresa' + (d.others && d.others.length ? ' · ' + d.others.length + ' drugih SNMP uređaja' : '') + '</span><br />';
+    if (ps.length == 0) return h + 'Nije pronađen nijedan pisač.';
+    h += '<b>' + ps.length + '</b> pisača:';
+    for (var i = 0; i < ps.length; i++) {
+        var p = ps[i];
+        h += '<br />' + esc(p.ip) + ' · ' + esc((p.manufacturer ? p.manufacturer + ' ' : '') + (p.model || '')) + (p.serial ? ' <span class="muted">SN ' + esc(p.serial) + '</span>' : '') + (p.pageCount != null ? ' · ' + p.pageCount + ' ispisa' : '');
+    }
+    return h;
+}
+
 function renderJob() {
     var d = currentJobData; if (!d) return;
     document.getElementById('jobBox').style.display = '';
@@ -177,6 +199,7 @@ function renderJob() {
         var res = '';
         if (n.status == 'done') {
             if (d.taskId == 'monitors') res = monitorSummary(n);
+            else if (d.taskId == 'printers') res = printerSummary(n);
             else res = (n.exitCode != null ? '<span class="muted">izlazni kod ' + esc(n.exitCode) + '</span>' : '') + (n.stdout ? '<pre>' + esc(n.stdout) + '</pre>' : '') + (n.stderr ? '<details><summary>stderr</summary><pre>' + esc(n.stderr) + '</pre></details>' : '');
         } else if (n.error) res = '<span class="' + (n.status == 'error' ? 'err' : 'muted') + '">' + esc(n.error) + '</span>';
         h += '<tr><td>' + esc(n.name) + ' <span title="' + (n.online ? 'Online' : 'Offline') + '" style="color:' + (n.online ? '#0a0' : '#bbb') + '">●</span><br /><span class="muted" style="font-size:11px">' + esc(n.os) + '</span></td><td>' + esc(n.mesh) + '</td>'

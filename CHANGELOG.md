@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+- Novi zadatak "Pisači u mreži (SNMP)": agent skenira lokalnu mrežu (ili zadane raspone) i dohvaća proizvođača, model, serijski broj, broj ispisa, tonere, lokaciju i MAC (SNMP v1/v2c, Printer-MIB + vrijednosti proizvođača).
+- Dostupno na kartici uređaja i u skupnom pokretanju; CSV spaja isti pisač koji je pronašlo više računala.
+
 ## 0.2.0
 - Skupno pokretanje (My Server → Plugins → Mesh Master): zadatak ili prilagođena skripta (Windows + Linux/macOS) na svim uređajima ili jednoj grupi.
 - Offline uređaji obrađuju se kad se spoje (opcionalno); ponavljanje neuspjelih.

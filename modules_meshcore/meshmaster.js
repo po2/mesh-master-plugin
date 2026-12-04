@@ -117,6 +117,30 @@ function runScript(args, parent) {
     });
 }
 
+// Scans the local network (or given ranges) for SNMP printers. Result goes back as JSON in stdout.
+function snmpScan(args, parent) {
+    var reqId = args.reqId, started = Date.now();
+    var job = { finished: false, timer: null };
+    running[reqId] = job;
+    var reply = function (r) {
+        if (job.finished) return;
+        job.finished = true;
+        if (!job.timerFired) { try { clearTimeout(job.timer); } catch (ex) { } } // clearing a fired timer throws in MeshAgent
+        delete running[reqId];
+        r.pluginaction = 'scriptResult'; r.reqId = reqId; r.platform = process.platform; r.durationMs = Date.now() - started;
+        sendToServer(parent, r);
+    };
+    var timeoutSec = (typeof args.timeout == 'number') ? args.timeout : 300;
+    job.timer = setTimeout(function () { job.timerFired = true; reply({ error: 'Isteklo vrijeme skeniranja (' + timeoutSec + ' s)' }); }, timeoutSec * 1000);
+    try {
+        job.scanner = require('meshmaster-snmp');
+        job.scanner.scan(args.options || {}, function (result) {
+            if (result.error) reply({ error: result.error });
+            else reply({ exitCode: 0, stdout: JSON.stringify(result) });
+        });
+    } catch (ex) { reply({ error: 'SNMP skeniranje nije uspjelo: ' + ex }); }
+}
+
 function consoleaction(args, rights, sessionid, parent) {
     // Invoked from the server ('plugin' action) -> args is the JSON command.
     // Invoked from the agent console ("plugin meshmaster ...") -> args._ holds the words.
@@ -126,6 +150,9 @@ function consoleaction(args, rights, sessionid, parent) {
     switch (action) {
         case 'runScript':
             runScript(args, parent);
+            return;
+        case 'snmpScan':
+            snmpScan(args, parent);
             return;
         case 'ping':
         case undefined:

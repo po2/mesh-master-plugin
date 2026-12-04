@@ -5,7 +5,8 @@
 "use strict";
 
 const tasks = [
-    require('./monitors.js')
+    require('./monitors.js'),
+    require('./printers.js')
 ];
 
 module.exports = {};

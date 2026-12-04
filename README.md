@@ -16,7 +16,7 @@ Plugin za [MeshCentral](https://github.com/Ylianst/MeshCentral) koji preko MeshA
 
 **My Server → Plugins → klik na „Mesh Master“** (samo site administratori):
 
-- odaberite zadatak (*Monitori* ili *Prilagođena skripta* – posebno polje za Windows i za Linux/macOS) i grupu uređaja (ili *Sve grupe*) pa **Pokreni**;
+- odaberite zadatak (*Monitori*, *Pisači u mreži (SNMP)* ili *Prilagođena skripta* – posebno polje za Windows i za Linux/macOS) i grupu uređaja (ili *Sve grupe*) pa **Pokreni**;
 - napredak po uređaju (Čeka / Izvršava se / Gotovo / Greška / Offline) osvježava se sam;
 - uz *Offline računala obradi kad se spoje* posao ostaje otvoren i izvrši se na svakom offline računalu čim se njegov agent spoji (dok ga ne zaustavite);
 - **CSV** – za monitore jedan red po monitoru (uređaj, grupa, OS, naziv, proizvođač, serijski broj, godina, dijagonala, priključak...), za skripte jedan red po uređaju (izlaz, greške, izlazni kod). Format je za Excel: `;` kao separator, decimalni zarez, UTF-8;
@@ -24,6 +24,18 @@ Plugin za [MeshCentral](https://github.com/Ylianst/MeshCentral) koji preko MeshA
 - rezultati zadnjih 30 poslova čuvaju se u `meshcentral-data/meshmaster-jobs.json` i ostaju nakon restarta servera.
 
 ![Skupno](docs/skupno.png)
+
+## Pisači u mreži (SNMP)
+
+Agent na odabranom računalu skenira lokalnu mrežu SNMP-om (UDP 161) i za svaki pisač dohvaća **proizvođača, model, serijski broj, ukupan broj ispisa** (i brojače po markerima), stanje tonera / potrošnog materijala, naziv, lokaciju i MAC adresu. Ne pokreće se nikakva skripta, skeniranje radi sam agent (Windows, Linux, macOS).
+
+![Pisači](docs/pisaci.png)
+
+- **Kartica uređaja**: sekcija *Pisači u mreži (SNMP)*, polja *Mreža* i *Community*, gumb **Skeniraj**, zatim *Preuzmi CSV*.
+- **Mreža**: prazno = lokalne mreže računala (najviše /24 po sučelju); ili npr. `192.168.1.0/24`, `10.0.0.10-10.0.0.50`, `10.0.0.10-50`, više raspona odvojenih zarezom (najviše 4096 adresa).
+- **Community**: zadano `public` (read-only). Podržani su SNMP v1 i v2c; vrijednosti specifične za proizvođača (HP, Kyocera, Brother, Ricoh, Xerox, Lexmark) koriste se kad standardni Printer-MIB nema serijski broj.
+- **Skupno**: zadatak *Pisači u mreži (SNMP)* na stranici Mesh Master. Dovoljno je jedno računalo po mreži/lokaciji. U CSV-u se isti pisač koji je pronašlo više računala prikazuje samo jednom (po serijskom broju, MAC-u ili IP-u) s popisom računala koja su ga pronašla.
+- Na pisačima mora biti uključen SNMP (v1/v2c) s istim community stringom, a firewall ne smije blokirati UDP 161 između računala i pisača.
 
 ## Pojedinačni uređaj
 

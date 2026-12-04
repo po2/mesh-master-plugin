@@ -1,10 +1,10 @@
 {
   "name": "meshcentral-meshmaster",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "MeshCentral plugin: run scripts on remote devices and show results (monitor inventory)",
   "scripts": {
-    "test": "node --test test/parsers.test.js test/server.test.js test/bulk.test.js"
+    "test": "node --test test/parsers.test.js test/server.test.js test/bulk.test.js test/printers.test.js"
   },
   "license": "Apache-2.0"
 }
