@@ -29,7 +29,7 @@ module.exports.meshmaster = function (parent) {
 
     // Functions sent to the browser (they are serialized with toString(), so they
     // must not use anything from this file's scope).
-    obj.exports = ['onDeviceRefreshEnd', 'taskResult', 'buildUi', 'fitHeight', 'runTask', 'runCustom', 'render', 'renderMonitors', 'renderPrinters', 'scanPrinters', 'esc', 'copyJson', 'downloadCsv'];
+    obj.exports = ['onWebUIStartupEnd', 'openSerials', 'onDeviceRefreshEnd', 'taskResult', 'buildUi', 'fitHeight', 'runTask', 'runCustom', 'render', 'renderMonitors', 'renderPrinters', 'scanPrinters', 'esc', 'copyJson', 'downloadCsv'];
 
     function log(msg) { try { obj.meshServer.debug('plugins', 'meshmaster: ' + msg); } catch (ex) { } }
 
@@ -155,7 +155,16 @@ module.exports.meshmaster = function (parent) {
     };
 
     // Admin page (My Server -> Plugins -> Mesh Master): bulk runs + CSV.
-    obj.handleAdminReq = function (req, res, user) { getBulk().handleGet(req, res, user); };
+    // Serial number search is open to every logged-in user (lib/serials.js checks device rights);
+    // everything else on this page is for site administrators (lib/bulk.js).
+    function getSerials() {
+        if (obj.serials == null) obj.serials = require('./lib/serials.js')(obj);
+        return obj.serials;
+    }
+    obj.handleAdminReq = function (req, res, user) {
+        if ((req.query.page === 'serials') || (req.query.api === 'serials')) { getSerials().handleGet(req, res, user); return; }
+        getBulk().handleGet(req, res, user);
+    };
     obj.handleAdminPostReq = function (req, res, user) { getBulk().handlePost(req, res, user); };
 
     function handleUserRequest(command, user, webserver) {
@@ -213,6 +222,23 @@ module.exports.meshmaster = function (parent) {
 
     // ------------------------------------------------------------------ browser
     // Everything below runs in the MeshCentral web UI (default.handlebars).
+
+    // "Serijski brojevi" button in the My Devices toolbar (for every user)
+    obj.onWebUIStartupEnd = function () {
+        if (document.getElementById('mmSerialsButton') != null) return;
+        var anchor = document.getElementById('GroupActionButton');
+        if (anchor == null) return;
+        anchor.insertAdjacentHTML('afterend', '&nbsp;<input type="button" id="mmSerialsButton" value="Serijski brojevi" title="Mesh Master: pretraga serijskih brojeva računala" onclick="pluginHandler.meshmaster.openSerials()" />');
+    };
+
+    obj.openSerials = function () {
+        var url = '/pluginadmin.ashx?pin=meshmaster&page=serials';
+        var frame = document.getElementById('p43iframe');
+        if ((frame == null) || (typeof go != 'function')) { window.open(url); return; }
+        document.getElementById('p43title').innerHTML = 'Serijski brojevi računala';
+        frame.src = url;
+        go(43);
+    };
 
     obj.onDeviceRefreshEnd = function (nodeid) {
         pluginHandler.registerPluginTab({ tabTitle: 'Mesh Master', tabId: 'pluginMeshMaster' });

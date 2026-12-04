@@ -37,6 +37,16 @@ Agent na odabranom računalu skenira lokalnu mrežu SNMP-om (UDP 161) i za svaki
 - **Skupno**: zadatak *Pisači u mreži (SNMP)* na stranici Mesh Master. Dovoljno je jedno računalo po mreži/lokaciji. U CSV-u se isti pisač koji je pronašlo više računala prikazuje samo jednom (po serijskom broju, MAC-u ili IP-u) s popisom računala koja su ga pronašla.
 - Na pisačima mora biti uključen SNMP (v1/v2c) s istim community stringom, a firewall ne smije blokirati UDP 161 između računala i pisača.
 
+## Serijski brojevi računala
+
+Gumb **„Serijski brojevi“** na popisu uređaja (My Devices, pored „Group Action“) otvara pretragu serijskih brojeva svih računala. Mogu je koristiti **svi korisnici**: svatko vidi samo računala na koja ima pravo *Device Details* (pregled kartice Details).
+
+- Pretraga po serijskom broju (BIOS, kućište, matična ploča), asset tagu, UUID-u, nazivu računala, proizvođaču ili modelu; dovoljan je dio broja, a razmaci i crtice se zanemaruju.
+- Tablica: računalo (online/offline, OS), grupa, proizvođač, model, serijski brojevi i datum podataka; klik na računalo otvara njegovu stranicu. Stupci se sortiraju klikom na naslov.
+- *Samo bez serijskog broja* – računala kod kojih firmware nema serijski broj (npr. „To be filled by O.E.M.“ se prikazuje kao prazno).
+- **Preuzmi CSV** – prikazani redovi, format za Excel.
+- Podaci su oni koje MeshCentral već sprema o hardveru (isti kao na kartici Details), od zadnjeg spajanja agenta. Na računalima se ništa ne pokreće, pa su uključena i offline računala.
+
 ## Pojedinačni uređaj
 
 Uz to, **site administratori** imaju polje *Prilagođena skripta* za pokretanje proizvoljne PowerShell / cmd / sh / bash skripte i pregled stdout/stderr i izlaznog koda.

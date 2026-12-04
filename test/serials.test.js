@@ -1,0 +1,108 @@
+"use strict";
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs'), os = require('os'), path = require('path'), vm = require('vm');
+
+const DETAILS = 0x00100000;
+const NODES = [
+    { _id: 'node//dell', name: 'PC-Racunovodstvo', meshid: 'mesh//ured', osdesc: 'Windows 11 Pro' },
+    { _id: 'node//oem', name: 'pc-skladiste', meshid: 'mesh//ured', osdesc: 'Windows 10 Pro' },
+    { _id: 'node//lin', name: 'server1', meshid: 'mesh//srv', osdesc: 'Ubuntu 24.04' },
+    { _id: 'node//new', name: 'Novi', meshid: 'mesh//ured', osdesc: 'Windows 11' },
+    { _id: 'node//gone', name: 'Obrisana grupa', meshid: 'mesh//deleted' }
+];
+const SYSINFO = [
+    { _id: 'sinode//dell', time: 1764800000000, hardware: { identifiers: { bios_serial: '7XK2LM3', board_serial: '/7XK2LM3/CNFCW0012A00XX/', chassis_serial: '7XK2LM3', chassis_manufacturer: 'Dell Inc.', product_name: 'OptiPlex 7090', product_uuid: '4C4C4544-0058-4B10-8032-B7C04F4C4D33' } } },
+    { _id: 'sinode//oem', time: 1764700000000, hardware: { identifiers: { bios_serial: 'To be filled by O.E.M.', board_serial: 'MB-1234 5678', chassis_serial: 'Default string', board_vendor: 'ASUSTeK COMPUTER INC.', board_name: 'PRIME B460M-A', product_name: 'System Product Name' } } },
+    { _id: 'sinode//lin', time: 1764600000000, hardware: { linux: { product_serial: 'CZJ1234ABC', sys_vendor: 'HP', product_name: 'ProLiant DL380 Gen10' }, identifiers: {} } }
+];
+
+function env(rightsFor) {
+    const datapath = fs.mkdtempSync(path.join(os.tmpdir(), 'mmserials-'));
+    const webserver = {
+        wsagents: { 'node//dell': {} },
+        meshes: { 'mesh//ured': { name: 'Ured' }, 'mesh//srv': { name: 'Serveri' }, 'mesh//deleted': { name: 'X', deleted: true } },
+        users: {},
+        GetNodeRights: (user, meshid, nodeid) => rightsFor(user, meshid, nodeid)
+    };
+    const meshServer = { datapath, debug() { }, webserver, db: { GetAllTypeNoTypeField: (t, d, f) => f(null, t === 'node' ? NODES.map((n) => Object.assign({}, n)) : t === 'sysinfo' ? SYSINFO : []) } };
+    const plugin = require('../meshmaster.js').meshmaster({ parent: meshServer });
+    return plugin;
+}
+function fakeRes() {
+    const r = { status: 200, headers: {}, body: null };
+    r.set = (k, v) => { r.headers[k] = v; return r; };
+    r.status = (c) => { r.code = c; return r; };
+    r.sendStatus = (c) => { r.code = c; r.body = String(c); };
+    r.send = (b) => { r.body = b; };
+    return r;
+}
+const get = (plugin, query, user) => { const res = fakeRes(); plugin.handleAdminReq({ query: Object.assign({ pin: 'meshmaster' }, query) }, res, user); return res; };
+
+test('rows: serials, placeholders, fallbacks', () => {
+    const plugin = env(() => 0xFFFFFFFF);
+    const res = get(plugin, { api: 'serials' }, { _id: 'user//admin', domain: '', siteadmin: 0xFFFFFFFF });
+    const rows = JSON.parse(res.body).rows;
+    assert.deepStrictEqual(rows.map((r) => r.name), ['Novi', 'PC-Racunovodstvo', 'pc-skladiste', 'server1'], 'deleted group left out, sorted by name');
+    const dell = rows[1];
+    assert.strictEqual(dell.serial, '7XK2LM3');
+    assert.strictEqual(dell.manufacturer, 'Dell Inc.');
+    assert.strictEqual(dell.model, 'OptiPlex 7090');
+    assert.strictEqual(dell.online, true);
+    assert.strictEqual(dell.group, 'Ured');
+    const oem = rows[2];
+    assert.strictEqual(oem.serial, '', 'O.E.M. placeholder is not a serial');
+    assert.strictEqual(oem.chassisSerial, '');
+    assert.strictEqual(oem.boardSerial, 'MB-1234 5678');
+    assert.strictEqual(oem.manufacturer, 'ASUSTeK COMPUTER INC.');
+    assert.strictEqual(oem.model, 'PRIME B460M-A', '"System Product Name" placeholder -> board name');
+    assert.strictEqual(rows[3].serial, 'CZJ1234ABC');
+    assert.strictEqual(rows[3].manufacturer, 'HP');
+    assert.strictEqual(rows[0].noInfo, true);
+    assert.strictEqual(rows[0].online, false);
+});
+
+test('rights: every user sees only devices with the Device Details right', () => {
+    const plugin = env((user, meshid) => {
+        if (user._id === 'user//ana') return meshid === 'mesh//ured' ? (DETAILS | 8) : 0;        // details on "Ured" only
+        if (user._id === 'user//ivo') return meshid === 'mesh//ured' ? 8 : 0;                    // remote control without details
+        return 0;
+    });
+    const ana = JSON.parse(get(plugin, { api: 'serials' }, { _id: 'user//ana', domain: '', siteadmin: 0 }).body).rows;
+    assert.deepStrictEqual(ana.map((r) => r.id).sort(), ['node//dell', 'node//new', 'node//oem']);
+    const ivo = JSON.parse(get(plugin, { api: 'serials' }, { _id: 'user//ivo', domain: '', siteadmin: 0 }).body).rows;
+    assert.deepStrictEqual(ivo, []);
+});
+
+test('routing: serial page open to all users, bulk page still admin only', () => {
+    const plugin = env(() => 0);
+    const user = { _id: 'user//ana', domain: '', siteadmin: 0 };
+    const page = get(plugin, { page: 'serials' }, user);
+    assert.ok(/Serijski brojevi računala/.test(page.body));
+    assert.strictEqual(get(plugin, {}, user).code, 401);
+    assert.strictEqual(get(plugin, { api: 'jobs' }, user).code, 401);
+});
+
+test('browser: toolbar button + search page logic', () => {
+    const plugin = require('../meshmaster.js').meshmaster({ parent: { debug() { } } });
+    assert.ok(plugin.exports.includes('onWebUIStartupEnd') && plugin.exports.includes('openSerials'));
+    // toolbar button added once, after "Group Action"
+    let inserted = 0;
+    const anchor = { insertAdjacentHTML: (where, html) => { assert.strictEqual(where, 'afterend'); assert.ok(html.includes('mmSerialsButton')); inserted++; } };
+    const doc = { getElementById: (id) => (id === 'GroupActionButton') ? anchor : (id === 'mmSerialsButton' && inserted ? {} : null) };
+    const ctx = vm.createContext({ document: doc });
+    vm.runInContext('var f = ' + plugin.onWebUIStartupEnd.toString() + '; f(); f();', ctx);
+    assert.strictEqual(inserted, 1);
+
+    // search + highlight in views/serials.html: matching ignores spaces/dashes
+    const html = fs.readFileSync(path.join(__dirname, '..', 'views', 'serials.html'), 'utf8');
+    const script = /<script>([\s\S]*)<\/script>/.exec(html)[1].replace(/\nload\(\);\s*$/, '\n');
+    const c2 = vm.createContext({});
+    vm.runInContext(script, c2);
+    const r = { name: 'PC-1', serial: 'MB-1234 5678', model: 'X' };
+    assert.ok(vm.runInContext('matches', c2)(r, vm.runInContext('norm', c2)('12345 678')));
+    assert.ok(!vm.runInContext('matches', c2)(r, 'zzz'));
+    assert.strictEqual(vm.runInContext('hl', c2)('MB-1234 5678', '345'), 'MB-12<mark>34 5</mark>678');
+    assert.strictEqual(vm.runInContext('hl', c2)('<b>', 'b'), '&lt;<mark>b</mark>&gt;');
+    assert.strictEqual(vm.runInContext('cell', c2)('=cmd'), "'=cmd");
+});

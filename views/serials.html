@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+<meta charset="utf-8" />
+<title>Mesh Master – serijski brojevi</title>
+<style>
+    body { font-family: Arial, Helvetica, sans-serif; font-size: 13px; margin: 8px; color: #222; background: #fff; }
+    h2 { font-size: 16px; margin: 4px 0 10px; }
+    .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 8px; }
+    #q { font-size: 15px; padding: 4px 6px; width: 360px; max-width: 100%; }
+    table { border-collapse: collapse; width: 100%; margin: 6px 0; }
+    th, td { border: 1px solid #ccc; padding: 4px 6px; text-align: left; vertical-align: top; }
+    th { background: #eee; position: sticky; top: 0; cursor: pointer; user-select: none; white-space: nowrap; }
+    td.sn { font-family: Consolas, monospace; white-space: nowrap; }
+    .muted { color: #777; }
+    .err { color: #c00; }
+    .on { color: #090; }
+    .off { color: #aaa; }
+    mark { background: #ffe066; padding: 0; }
+    a { color: #036; cursor: pointer; }
+    button, input[type=button] { cursor: pointer; }
+</style>
+</head>
+<body>
+<h2>Serijski brojevi računala</h2>
+<div class="bar">
+    <input id="q" type="search" autofocus placeholder="Serijski broj, naziv računala ili model" oninput="render()" />
+    <label><input id="onlyMissing" type="checkbox" onchange="render()" /> samo bez serijskog broja</label>
+    <input type="button" value="Preuzmi CSV" onclick="downloadCsv()" />
+    <input type="button" value="Osvježi" onclick="load()" />
+    <span id="count" class="muted"></span>
+</div>
+<div id="out" class="muted">Učitavam...</div>
+<p class="muted">Podaci su oni koje MeshCentral sprema o hardveru svakog računala (kao na kartici Details), od zadnjeg spajanja agenta, pa su uključena i računala koja su trenutno offline. Prikazana su računala na koja imate pravo pregleda detalja uređaja.</p>
+
+<script>
+"use strict";
+var BASE = 'pluginadmin.ashx?pin=meshmaster';
+var rows = [], sortKey = 'name', sortDir = 1, shown = [];
+var COLS = [
+    ['name', 'Računalo'], ['group', 'Grupa'], ['manufacturer', 'Proizvođač'], ['model', 'Model'],
+    ['serial', 'Serijski broj'], ['chassisSerial', 'Serijski broj kućišta'], ['boardSerial', 'Serijski broj ploče'], ['time', 'Podaci od']
+];
+var SEARCH = ['serial', 'chassisSerial', 'boardSerial', 'assetTag', 'uuid', 'name', 'model', 'manufacturer'];
+
+function esc(s) { if (s == null) return ''; return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+// Serial numbers are often typed with or without spaces and dashes: compare without them
+function norm(s) { return String(s || '').toLowerCase().replace(/[\s\-_.:\/]/g, ''); }
+function fmtTime(t) { return t ? new Date(t).toLocaleDateString('hr-HR') : ''; }
+
+function load() {
+    document.getElementById('out').innerHTML = 'Učitavam...';
+    fetch(BASE + '&api=serials', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (d) {
+        if (d.error) { document.getElementById('out').innerHTML = '<span class="err">' + esc(d.error) + '</span>'; return; }
+        rows = d.rows || [];
+        render();
+    }).catch(function (e) { document.getElementById('out').innerHTML = '<span class="err">Greška: ' + esc(e) + '</span>'; });
+}
+
+function matches(r, q) {
+    if (!q) return true;
+    for (var i = 0; i < SEARCH.length; i++) if (norm(r[SEARCH[i]]).indexOf(q) >= 0) return true;
+    return false;
+}
+
+// Highlights the search text in a value (matched without spaces/dashes, so map back to the original characters)
+function hl(v, q) {
+    v = (v == null) ? '' : String(v);
+    if (!q || !v) return esc(v);
+    var map = [], n = '';
+    for (var i = 0; i < v.length; i++) { var c = v.charAt(i).toLowerCase(); if (!/[\s\-_.:\/]/.test(c)) { map.push(i); n += c; } }
+    var at = n.indexOf(q);
+    if (at < 0) return esc(v);
+    var a = map[at], b = map[at + q.length - 1] + 1;
+    return esc(v.substring(0, a)) + '<mark>' + esc(v.substring(a, b)) + '</mark>' + esc(v.substring(b));
+}
+
+function sortBy(k) { if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = 1; } render(); }
+
+function render() {
+    var q = norm(document.getElementById('q').value), missing = document.getElementById('onlyMissing').checked;
+    shown = rows.filter(function (r) { return matches(r, q) && (!missing || (!r.serial && !r.chassisSerial)); });
+    shown.sort(function (a, b) {
+        var x = a[sortKey], y = b[sortKey];
+        if (sortKey === 'time') return ((x || 0) - (y || 0)) * sortDir;
+        return String(x || '').localeCompare(String(y || ''), 'hr', { sensitivity: 'base', numeric: true }) * sortDir;
+    });
+    document.getElementById('count').innerHTML = 'Prikazano ' + shown.length + ' od ' + rows.length + ' računala';
+    if (rows.length === 0) { document.getElementById('out').innerHTML = '<span class="muted">Nema računala na koja imate pravo pregleda detalja.</span>'; return; }
+    if (shown.length === 0) { document.getElementById('out').innerHTML = '<span class="muted">Nijedno računalo ne odgovara pretrazi.</span>'; return; }
+    var h = '<table><tr>';
+    for (var c = 0; c < COLS.length; c++) h += '<th onclick="sortBy(\'' + COLS[c][0] + '\')">' + COLS[c][1] + (sortKey === COLS[c][0] ? (sortDir > 0 ? ' ▲' : ' ▼') : '') + '</th>';
+    h += '</tr>';
+    var max = 2000;
+    for (var i = 0; i < shown.length && i < max; i++) {
+        var r = shown[i];
+        h += '<tr><td><span class="' + (r.online ? 'on' : 'off') + '" title="' + (r.online ? 'Online' : 'Offline') + '">●</span> <a onclick="openDevice(' + i + ')">' + hl(r.name, q) + '</a>'
+            + (r.os ? '<div class="muted">' + esc(r.os) + '</div>' : '') + '</td>'
+            + '<td>' + esc(r.group) + '</td>'
+            + '<td>' + hl(r.manufacturer, q) + '</td>'
+            + '<td>' + hl(r.model, q) + '</td>'
+            + '<td class="sn">' + (r.serial ? hl(r.serial, q) : '<span class="muted">—</span>') + '</td>'
+            + '<td class="sn">' + (r.chassisSerial ? hl(r.chassisSerial, q) : '') + '</td>'
+            + '<td class="sn">' + (r.boardSerial ? hl(r.boardSerial, q) : '') + '</td>'
+            + '<td>' + (r.noInfo ? '<span class="muted" title="Agent još nije poslao podatke o hardveru">nema podataka</span>' : esc(fmtTime(r.time))) + '</td></tr>';
+    }
+    h += '</table>';
+    if (shown.length > max) h += '<div class="muted">Prikazano prvih ' + max + ' – suzite pretragu ili preuzmite CSV.</div>';
+    document.getElementById('out').innerHTML = h;
+}
+
+// Opens the device in MeshCentral (this page normally runs in an iframe of the MeshCentral UI)
+function openDevice(i) {
+    var r = shown[i];
+    try { if (window.top !== window && typeof window.top.gotoDevice === 'function') { window.top.gotoDevice(r.id); return; } } catch (ex) { }
+    window.open('/?gotonode=' + encodeURIComponent(r.id.split('/')[2] || r.id));
+}
+
+// CSV for Excel: ';' separator, UTF-8 BOM, no formula injection
+function cell(v) {
+    var s = (v == null) ? '' : String(v);
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    if (/[;"\r\n]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
+    return s;
+}
+function downloadCsv() {
+    var head = ['Računalo', 'Grupa', 'Online', 'OS', 'Proizvođač', 'Model', 'Serijski broj', 'Serijski broj kućišta', 'Serijski broj ploče', 'Asset tag', 'UUID', 'Podaci od'];
+    var lines = [head.map(cell).join(';')];
+    shown.forEach(function (r) {
+        lines.push([r.name, r.group, r.online ? 'da' : 'ne', r.os, r.manufacturer, r.model, r.serial, r.chassisSerial, r.boardSerial, r.assetTag, r.uuid, r.noInfo ? 'nema podataka' : fmtTime(r.time)].map(cell).join(';'));
+    });
+    var blob = new Blob(['﻿' + lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'serijski-brojevi-' + new Date().toISOString().substring(0, 10) + '.csv';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+}
+
+// Inside MeshCentral (iframe) the panel already shows the title
+try { if (window.top !== window) document.querySelector('h2').style.display = 'none'; } catch (ex) { }
+load();
+</script>
+</body>
+</html>

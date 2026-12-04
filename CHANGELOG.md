@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.0
+- Pretraga serijskih brojeva računala: gumb „Serijski brojevi“ na popisu uređaja, za sve korisnike (svatko vidi računala na koja ima pravo Device Details). Serijski broj BIOS-a, kućišta i ploče, proizvođač, model; pretraga po dijelu broja, CSV. Podaci iz MeshCentralove baze (kartica Details), uključujući offline računala.
+
 ## 0.3.6
 - Ispravak: kartica Mesh Master na stranici uređaja nije se mogla scrollati kad je rezultat viši od prozora (MeshCentralov stupac ima overflow:hidden). Kartica sada ima vlastiti scroll do dna prozora.
 
