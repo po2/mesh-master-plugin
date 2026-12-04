@@ -11,7 +11,36 @@
 const fs = require('fs'), path = require('path'), os = require('os'), https = require('https'), http = require('http'), net = require('net'), tls = require('tls');
 
 const CONFIG_URL = 'https://raw.githubusercontent.com/po2/mesh-master-plugin/main/config.json';
-const dataPath = process.argv[2] || path.join(process.cwd(), 'meshcentral-data');
+const cp = require('child_process');
+
+// Finds meshcentral-data: argument, then common install locations, then the running MeshCentral process.
+function findDataPath() {
+    const arg = process.argv[2];
+    if (arg && fs.existsSync(path.join(arg, 'config.json'))) return arg;
+    if (arg) console.log('Mapa "' + arg + '" ne sadrži config.json, tražim meshcentral-data...');
+    const candidates = [
+        path.join(process.cwd(), 'meshcentral-data'), process.cwd(),
+        '/opt/meshcentral/meshcentral-data', '/opt/meshcentral-data', '/meshcentral/meshcentral-data', '/root/meshcentral-data',
+        '/home/meshcentral/meshcentral-data', '/usr/local/meshcentral/meshcentral-data', '/var/lib/meshcentral/meshcentral-data',
+        'C:\\Program Files\\Open Source\\MeshCentral\\meshcentral-data', 'C:\\MeshCentral\\meshcentral-data'
+    ];
+    try { for (const d of fs.readdirSync('/home')) candidates.push(path.join('/home', d, 'meshcentral-data')); } catch (ex) { }
+    // Working directory of a running MeshCentral process (Linux)
+    try {
+        for (const pid of fs.readdirSync('/proc')) {
+            if (!/^\d+$/.test(pid)) continue;
+            let cmd = ''; try { cmd = fs.readFileSync('/proc/' + pid + '/cmdline', 'utf8').replace(/\0/g, ' '); } catch (ex) { continue; }
+            if (!/meshcentral/i.test(cmd) || /diagnose-install/.test(cmd)) continue;
+            let cwd = null; try { cwd = fs.readlinkSync('/proc/' + pid + '/cwd'); } catch (ex) { }
+            let user = ''; try { const st = fs.statSync('/proc/' + pid); user = 'uid ' + st.uid; try { user = cp.execSync('id -nu ' + st.uid).toString().trim(); } catch (ex) { } } catch (ex) { }
+            console.log('Pronađen MeshCentral proces ' + pid + ' (korisnik: ' + user + '): ' + cmd.trim().substring(0, 150));
+            if (cwd) { candidates.unshift(path.join(cwd, 'meshcentral-data'), path.join(cwd, '..', 'meshcentral-data'), path.join(cwd, '..', '..', 'meshcentral-data')); }
+        }
+    } catch (ex) { }
+    for (const c of candidates) { if (fs.existsSync(path.join(c, 'config.json'))) return path.resolve(c); }
+    return arg || path.join(process.cwd(), 'meshcentral-data');
+}
+const dataPath = findDataPath();
 let failures = 0;
 const ok = (m) => console.log('  OK    ' + m);
 const bad = (m) => { failures++; console.log('  GREŠKA ' + m); };
