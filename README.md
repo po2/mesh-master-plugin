@@ -40,6 +40,15 @@ Uz to, **site administratori** imaju polje *Prilagođena skripta* za pokretanje 
    (URL-ovi u `config.json` pokazuju na granu `main`.)
 3. Uključite plugin i **ponovno pokrenite MeshCentral server**. Modul za agenta (`modules_meshcore/meshmaster.js`) ugrađuje se u meshcore, a agenti ga dobivaju kad se ponovno spoje na server.
 
+Ako Install / Upgrade u sučelju „ne radi ništa“: MeshCentral greške instalacije ispisuje samo u svoju konzolu/log. Pokrenite na serveru (kao korisnik pod kojim radi MeshCentral):
+
+```bash
+curl -sLO https://raw.githubusercontent.com/po2/mesh-master-plugin/main/tools/diagnose-install.js
+node diagnose-install.js /putanja/do/meshcentral-data
+```
+
+Skripta provjerava postavke, proxy, pristup GitHubu, preuzimanje ZIP-a i prava pisanja te kaže koji korak ne prolazi.
+
 Ručna instalacija (razvoj): kopirajte repozitorij u `meshcentral-data/plugins/meshmaster` i dodajte `"plugins": { "enabled": true, "list": ["meshmaster"] }` u `settings`.
 
 ## Prava
