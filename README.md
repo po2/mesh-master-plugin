@@ -12,6 +12,21 @@ Plugin za [MeshCentral](https://github.com/Ylianst/MeshCentral) koji preko MeshA
 | Linux / FreeBSD | `/sys/class/drm/card*-*/{status,enabled,modes,edid}`; EDID se parsira na serveru |
 | macOS | `system_profiler SPDisplaysDataType -json` |
 
+## Skupno pokretanje i CSV
+
+**My Server → Plugins → klik na „Mesh Master“** (samo site administratori):
+
+- odaberite zadatak (*Monitori* ili *Prilagođena skripta* – posebno polje za Windows i za Linux/macOS) i grupu uređaja (ili *Sve grupe*) pa **Pokreni**;
+- napredak po uređaju (Čeka / Izvršava se / Gotovo / Greška / Offline) osvježava se sam;
+- uz *Offline računala obradi kad se spoje* posao ostaje otvoren i izvrši se na svakom offline računalu čim se njegov agent spoji (dok ga ne zaustavite);
+- **CSV** – za monitore jedan red po monitoru (uređaj, grupa, OS, naziv, proizvođač, serijski broj, godina, dijagonala, priključak...), za skripte jedan red po uređaju (izlaz, greške, izlazni kod). Format je za Excel: `;` kao separator, decimalni zarez, UTF-8;
+- *Ponovi neuspjele* ponovno šalje posao uređajima s greškom ili offline;
+- rezultati zadnjih 30 poslova čuvaju se u `meshcentral-data/meshmaster-jobs.json` i ostaju nakon restarta servera.
+
+![Skupno](docs/skupno.png)
+
+## Pojedinačni uređaj
+
 Uz to, **site administratori** imaju polje *Prilagođena skripta* za pokretanje proizvoljne PowerShell / cmd / sh / bash skripte i pregled stdout/stderr i izlaznog koda.
 
 ## Instalacija
@@ -30,7 +45,7 @@ Ručna instalacija (razvoj): kopirajte repozitorij u `meshcentral-data/plugins/m
 ## Prava
 
 - Predefinirani zadaci (npr. *Monitori*): korisnik treba pravo **Remote Command** ili **Agent Console** na uređaju (ili puna prava).
-- Prilagođene skripte: samo **site administrator**. Svako pokretanje upisuje se u dnevnik događaja uređaja.
+- Prilagođene skripte i skupno pokretanje: samo **site administrator**. Skupni posao uključuje samo uređaje na kojima autor ima pravo pokretanja naredbi. Svako pokretanje prilagođene skripte upisuje se u dnevnik događaja uređaja.
 - Server prihvaća rezultat samo od agenta kojemu je zahtjev poslan.
 
 ## Arhitektura

@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+<meta charset="utf-8" />
+<title>Mesh Master</title>
+<style>
+    body { font-family: Arial, Helvetica, sans-serif; font-size: 13px; margin: 8px; color: #222; background: #fff; }
+    h2 { font-size: 16px; margin: 4px 0 10px; }
+    h3 { font-size: 14px; margin: 14px 0 6px; }
+    .sec { border: 1px solid #bbb; border-radius: 4px; padding: 10px; margin-bottom: 12px; }
+    label { margin-right: 12px; }
+    table { border-collapse: collapse; width: 100%; margin: 6px 0; }
+    th, td { border: 1px solid #ccc; padding: 4px 6px; text-align: left; vertical-align: top; }
+    th { background: #eee; }
+    textarea { width: 100%; height: 90px; font-family: monospace; box-sizing: border-box; }
+    pre { background: #f4f4f4; padding: 4px; margin: 2px 0; max-height: 200px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+    .muted { color: #777; }
+    .err { color: #c00; }
+    .ok { color: #070; }
+    .st-running, .st-waiting { color: #06c; }
+    .st-offline { color: #888; }
+    .row { margin: 6px 0; }
+    .grid { display: flex; gap: 12px; }
+    .grid > div { flex: 1; }
+    button, input[type=button] { cursor: pointer; }
+    tr.sel { background: #fff8d0; }
+    a { color: #036; cursor: pointer; }
+</style>
+</head>
+<body>
+<h2>Mesh Master – pokretanje na više računala</h2>
+
+<div class="sec">
+    <div class="row">
+        <label>Zadatak: <select id="task" onchange="taskChanged()"></select></label>
+        <label>Grupa uređaja: <select id="mesh"><option value="*">Sve grupe</option></select></label>
+    </div>
+    <div id="customBox" style="display:none">
+        <div class="row"><label>Naziv posla: <input id="title" type="text" size="40" placeholder="npr. Popis instaliranog softvera" /></label>
+            <label>Timeout (s): <input id="timeout" type="number" value="120" min="5" max="3600" style="width:70px" /></label></div>
+        <div class="grid">
+            <div>Windows: <select id="winShell"><option value="powershell">PowerShell</option><option value="cmd">cmd</option></select>
+                <textarea id="winScript" spellcheck="false" placeholder="Ostavite prazno ako se ne pokreće na Windowsima"></textarea></div>
+            <div>Linux / macOS: <select id="unixShell"><option value="sh">sh</option><option value="bash">bash</option></select>
+                <textarea id="unixScript" spellcheck="false" placeholder="Ostavite prazno ako se ne pokreće na Linuxu/macOS-u"></textarea></div>
+        </div>
+    </div>
+    <div class="row">
+        <label><input id="runOffline" type="checkbox" checked /> Offline računala obradi kad se spoje</label>
+        <input type="button" value="Pokreni" onclick="startJob()" /> <span id="startMsg"></span>
+    </div>
+</div>
+
+<div class="sec">
+    <b>Poslovi</b> <span class="muted">(rezultati se čuvaju na serveru, zadnjih 30 poslova)</span>
+    <table id="jobs"><tr><th>Pokrenut</th><th>Zadatak</th><th>Grupa</th><th>Napredak</th><th>Stanje</th><th>Akcije</th></tr></table>
+</div>
+
+<div class="sec" id="jobBox" style="display:none">
+    <b id="jobTitle"></b> &nbsp; <a id="jobCsv">Preuzmi CSV</a>
+    <span class="muted"> · filtar: </span><select id="filter" onchange="renderJob()"><option value="">Svi</option><option value="done">Gotovo</option><option value="error">Greška</option><option value="offline">Offline</option><option value="running">Izvršava se</option></select>
+    <table id="nodes"></table>
+</div>
+
+<script>
+var BASE = 'pluginadmin.ashx?pin=meshmaster';
+var currentJob = null, currentJobData = null, pollTimer = null;
+var LABEL = { waiting: 'Čeka', running: 'Izvršava se', done: 'Gotovo', error: 'Greška', offline: 'Offline' };
+
+function esc(s) { if (s == null) return ''; return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+function fmt(t) { return t ? new Date(t).toLocaleString('hr-HR') : ''; }
+function get(api, extra) { return fetch(BASE + '&api=' + api + (extra || ''), { credentials: 'same-origin' }).then(function (r) { return r.json(); }); }
+function post(params) {
+    return fetch(BASE, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-MeshMaster': '1' }, body: new URLSearchParams(params).toString() })
+        .then(function (r) { return r.json(); });
+}
+
+function taskChanged() { document.getElementById('customBox').style.display = (document.getElementById('task').value == '_custom') ? '' : 'none'; }
+
+function init() {
+    get('groups').then(function (d) {
+        var t = document.getElementById('task'), h = '';
+        for (var i = 0; i < d.tasks.length; i++) h += '<option value="' + esc(d.tasks[i].id) + '">' + esc(d.tasks[i].title) + '</option>';
+        t.innerHTML = h + '<option value="_custom">Prilagođena skripta</option>';
+        var m = document.getElementById('mesh');
+        for (var j = 0; j < d.groups.length; j++) m.innerHTML += '<option value="' + esc(d.groups[j].id) + '">' + esc(d.groups[j].name) + '</option>';
+    });
+    refreshJobs();
+}
+
+function startJob() {
+    var msg = document.getElementById('startMsg');
+    var p = { api: 'start', taskId: document.getElementById('task').value, meshid: document.getElementById('mesh').value, runOffline: document.getElementById('runOffline').checked ? '1' : '0' };
+    if (p.taskId == '_custom') {
+        p.title = document.getElementById('title').value; p.timeout = document.getElementById('timeout').value;
+        p.winShell = document.getElementById('winShell').value; p.winScript = document.getElementById('winScript').value;
+        p.unixShell = document.getElementById('unixShell').value; p.unixScript = document.getElementById('unixScript').value;
+        var target = (p.meshid == '*') ? 'SVIM uređajima' : 'svim uređajima u odabranoj grupi';
+        if (!confirm('Pokrenuti skriptu na ' + target + '?')) return;
+    }
+    msg.innerHTML = 'Pokrećem...';
+    post(p).then(function (r) {
+        if (r.error) { msg.innerHTML = '<span class="err">' + esc(r.error) + '</span>'; return; }
+        msg.innerHTML = '<span class="ok">Pokrenuto.</span>';
+        showJob(r.id);
+    });
+}
+
+function refreshJobs() {
+    return get('jobs').then(function (d) {
+        var h = '<tr><th>Pokrenut</th><th>Zadatak</th><th>Grupa</th><th>Napredak</th><th>Stanje</th><th>Akcije</th></tr>';
+        if (d.jobs.length == 0) h += '<tr><td colspan="6" class="muted">Još nema poslova.</td></tr>';
+        for (var i = 0; i < d.jobs.length; i++) {
+            var j = d.jobs[i], c = j.counts;
+            var prog = c.done + ' / ' + c.total + ' gotovo';
+            if (c.running + c.waiting) prog += ', <span class="st-running">' + (c.running + c.waiting) + ' u tijeku</span>';
+            if (c.error) prog += ', <span class="err">' + c.error + ' greška</span>';
+            if (c.offline) prog += ', <span class="st-offline">' + c.offline + ' offline</span>';
+            var state = j.active ? (j.runOffline && !(c.running + c.waiting) ? 'Čeka offline uređaje' : 'U tijeku') : (j.stopped ? 'Zaustavljen' : 'Završen');
+            h += '<tr' + (j.id == currentJob ? ' class="sel"' : '') + '><td>' + fmt(j.created) + '<br /><span class="muted">' + esc(j.createdBy) + '</span></td><td>' + esc(j.title) + '</td><td>' + esc(j.meshName) + '</td><td>' + prog + '</td><td>' + state + '</td><td>'
+                + '<a onclick="showJob(\'' + j.id + '\')">Prikaži</a> · <a href="' + BASE + '&csv=' + j.id + '">CSV</a>'
+                + ((c.error + c.offline) ? ' · <a onclick="act(\'retry\',\'' + j.id + '\')">Ponovi neuspjele</a>' : '')
+                + ((j.active && j.runOffline) ? ' · <a onclick="act(\'stop\',\'' + j.id + '\')">Zaustavi</a>' : '')
+                + ' · <a onclick="if (confirm(\'Obrisati posao i rezultate?\')) act(\'delete\',\'' + j.id + '\')">Obriši</a></td></tr>';
+        }
+        document.getElementById('jobs').innerHTML = h;
+        return d;
+    });
+}
+
+function act(api, id) {
+    post({ api: api, id: id }).then(function () {
+        if (api == 'delete' && id == currentJob) { currentJob = null; document.getElementById('jobBox').style.display = 'none'; }
+        refreshJobs(); if (currentJob) loadJob();
+    });
+}
+
+function showJob(id) { currentJob = id; loadJob(); refreshJobs(); }
+
+function loadJob() {
+    if (!currentJob) return;
+    get('job', '&id=' + encodeURIComponent(currentJob)).then(function (d) {
+        if (d.error) return;
+        currentJobData = d;
+        renderJob();
+        schedulePoll(d.active);
+    });
+}
+
+function schedulePoll(active) {
+    if (pollTimer) clearTimeout(pollTimer);
+    pollTimer = setTimeout(function () { refreshJobs(); loadJob(); }, active ? 3000 : 15000);
+}
+
+function monitorSummary(n) {
+    var mons = (n.data && n.data.monitors) || [];
+    if (mons.length == 0) return '<span class="muted">' + esc((n.data && n.data.warning) || 'Nije pronađen nijedan monitor') + '</span>';
+    var h = '<b>' + mons.length + '</b>: ';
+    for (var i = 0; i < mons.length; i++) {
+        var m = mons[i];
+        h += (i ? '<br />' : '') + esc((m.manufacturer || m.manufacturerCode || '') + ' ' + (m.name || m.productCode || '')) + (m.serial ? ' <span class="muted">SN ' + esc(m.serial) + '</span>' : '') + (m.diagonalInch ? ' · ' + m.diagonalInch + '"' : '') + (m.connection ? ' · ' + esc(m.connection) : '');
+    }
+    return h;
+}
+
+function renderJob() {
+    var d = currentJobData; if (!d) return;
+    document.getElementById('jobBox').style.display = '';
+    document.getElementById('jobTitle').innerHTML = esc(d.title) + ' – ' + esc(d.meshName) + ' <span class="muted">(' + fmt(d.created) + ')</span>';
+    document.getElementById('jobCsv').href = BASE + '&csv=' + d.id;
+    var f = document.getElementById('filter').value;
+    var nodes = d.nodes.slice().sort(function (a, b) { return a.name.localeCompare(b.name); });
+    var h = '<tr><th>Uređaj</th><th>Grupa</th><th>Status</th><th>Vrijeme</th><th>Rezultat</th></tr>';
+    for (var i = 0; i < nodes.length; i++) {
+        var n = nodes[i];
+        if (f && n.status != f && !(f == 'running' && n.status == 'waiting')) continue;
+        var res = '';
+        if (n.status == 'done') {
+            if (d.taskId == 'monitors') res = monitorSummary(n);
+            else res = (n.exitCode != null ? '<span class="muted">izlazni kod ' + esc(n.exitCode) + '</span>' : '') + (n.stdout ? '<pre>' + esc(n.stdout) + '</pre>' : '') + (n.stderr ? '<details><summary>stderr</summary><pre>' + esc(n.stderr) + '</pre></details>' : '');
+        } else if (n.error) res = '<span class="' + (n.status == 'error' ? 'err' : 'muted') + '">' + esc(n.error) + '</span>';
+        h += '<tr><td>' + esc(n.name) + ' <span title="' + (n.online ? 'Online' : 'Offline') + '" style="color:' + (n.online ? '#0a0' : '#bbb') + '">●</span><br /><span class="muted" style="font-size:11px">' + esc(n.os) + '</span></td><td>' + esc(n.mesh) + '</td>'
+            + '<td class="st-' + n.status + '">' + (LABEL[n.status] || n.status) + '</td><td>' + fmt(n.time) + '</td><td>' + res + '</td></tr>';
+    }
+    document.getElementById('nodes').innerHTML = h;
+}
+
+init();
+setInterval(function () { if (!currentJob) refreshJobs(); }, 10000);
+</script>
+</body>
+</html>

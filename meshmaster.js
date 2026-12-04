@@ -24,7 +24,8 @@ module.exports.meshmaster = function (parent) {
     const obj = {};
     obj.parent = parent;                 // pluginHandler
     obj.meshServer = parent.parent;      // MeshCentral server
-    obj.pending = {};                    // reqId -> { ws, nodeid, taskId, timer }
+    obj.pending = {};                    // reqId -> { nodeid, taskId, done, timer }
+    obj.bulk = null;                     // lib/bulk.js, created in server_startup
 
     // Functions sent to the browser (they are serialized with toString(), so they
     // must not use anything from this file's scope).
@@ -43,9 +44,82 @@ module.exports.meshmaster = function (parent) {
         return (rights === SITERIGHT_ADMIN) || ((rights & MESHRIGHT_REMOTECOMMAND) !== 0) || ((rights & MESHRIGHT_AGENTCONSOLE) !== 0);
     }
 
+    // Validates a custom script request. Returns { scripts, timeout } or { error }.
+    // win: { shell: 'powershell'|'cmd', script }, unix: { shell: 'sh'|'bash', script } (either may be empty)
+    function customScripts(win, unix, timeout) {
+        const scripts = {};
+        const ok = (d) => d && (typeof d.script === 'string') && (d.script.trim().length > 0);
+        if (ok(win)) {
+            if ((['powershell', 'cmd'].indexOf(win.shell) < 0) || (win.script.length > 65535)) return { error: 'Neispravna Windows skripta.' };
+            scripts.win32 = { shell: win.shell, script: win.script };
+        }
+        if (ok(unix)) {
+            if ((['sh', 'bash'].indexOf(unix.shell) < 0) || (unix.script.length > 65535)) return { error: 'Neispravna Linux/macOS skripta.' };
+            scripts.linux = scripts.freebsd = scripts.darwin = { shell: unix.shell, script: unix.script };
+        }
+        if (Object.keys(scripts).length === 0) return { error: 'Skripta je prazna.' };
+        return { scripts: scripts, timeout: Math.min(Math.max(parseInt(timeout, 10) || 60, 5), 3600) };
+    }
+    obj.customScripts = customScripts;
+
+    // Turns the agent's reply into the result object shown in the UI / stored in jobs.
+    function buildResult(taskId, command) {
+        const r = { platform: command.platform, exitCode: command.exitCode, durationMs: command.durationMs, stdout: command.stdout || '', stderr: command.stderr || '' };
+        if (command.error) { r.status = 'error'; r.error = String(command.error); }
+        else if (taskId === '_custom') { r.status = 'done'; }
+        else {
+            try { r.data = tasks[taskId].parse(command.platform, r.stdout); r.status = 'done'; delete r.stdout; }
+            catch (ex) { r.status = 'error'; r.error = 'Ne mogu obraditi izlaz skripte: ' + ex.message; }
+        }
+        return r;
+    }
+
+    /**
+     * Sends a script to an online agent. done(result) is called exactly once with
+     * the parsed result, or with { status: 'error' } on timeout.
+     * Returns null on success or an error string (agent offline...).
+     */
+    obj.dispatch = function (nodeid, taskId, scripts, timeout, done) {
+        const agent = obj.meshServer.webserver.wsagents[nodeid];
+        if (agent == null) return 'Agent nije spojen (uređaj je offline).';
+        const reqId = crypto.randomBytes(12).toString('hex');
+        obj.pending[reqId] = {
+            nodeid: nodeid, taskId: taskId, done: done,
+            timer: setTimeout(function () {
+                if (obj.pending[reqId] == null) return;
+                delete obj.pending[reqId];
+                done({ status: 'error', error: 'Agent nije odgovorio. Ako je plugin tek instaliran, ponovno pokrenite MeshCentral server kako bi agenti dobili novi core.' });
+            }, (timeout + 20) * 1000)
+        };
+        try {
+            agent.send(JSON.stringify({ action: 'plugin', plugin: 'meshmaster', pluginaction: 'runScript', reqId: reqId, timeout: timeout, scripts: scripts }));
+        } catch (ex) {
+            clearTimeout(obj.pending[reqId].timer);
+            delete obj.pending[reqId];
+            return 'Slanje agentu nije uspjelo: ' + ex;
+        }
+        return null;
+    };
+
+    function audit(user, node, msg) {
+        try {
+            obj.meshServer.DispatchEvent(['*', node.meshid, node._id, user._id], obj, { etype: 'node', userid: user._id, username: user.name, nodeid: node._id, domain: node.domain, action: 'runcommands', msg: 'Mesh Master: ' + msg });
+        } catch (ex) { }
+    }
+    obj.audit = audit;
+
     // ------------------------------------------------------------------ server
 
-    obj.server_startup = function () { log('started, tasks: ' + Object.keys(tasks).join(', ')); };
+    obj.server_startup = function () {
+        log('started, tasks: ' + Object.keys(tasks).join(', '));
+        getBulk();
+    };
+
+    // server_startup can run more than once (plugin re-init), so create the bulk manager lazily, once.
+    function getBulk() {
+        if (obj.bulk == null) obj.bulk = require('./lib/bulk.js')(obj, tasks);
+        return obj.bulk;
+    }
 
     obj.serveraction = function (command, myparent, grandparent) {
         switch (command.pluginaction) {
@@ -61,70 +135,51 @@ module.exports.meshmaster = function (parent) {
         }
     };
 
+    // An agent finished starting its core: run bulk jobs that were waiting for it.
+    obj.hook_agentCoreIsStable = function (agent) {
+        if (agent && agent.dbNodeKey) getBulk().agentConnected(agent.dbNodeKey);
+    };
+
+    // Admin page (My Server -> Plugins -> Mesh Master): bulk runs + CSV.
+    obj.handleAdminReq = function (req, res, user) { getBulk().handleGet(req, res, user); };
+    obj.handleAdminPostReq = function (req, res, user) { getBulk().handlePost(req, res, user); };
+
     function handleUserRequest(command, user, webserver) {
         // "user" is the meshuser.js session object: has .user, .domain, .ws
         if ((user == null) || (user.ws == null) || (user.user == null)) return;
         const ws = user.ws;
         const nodeid = command.nodeid;
-        const reply = (m) => { m.nodeid = nodeid; m.taskId = command.taskId || '_custom'; m.reqId = null; sendToBrowser(ws, m); };
+        const taskId = (command.pluginaction === 'runTask') ? command.taskId : '_custom';
+        const reply = (m) => { m.nodeid = nodeid; m.taskId = taskId; sendToBrowser(ws, m); };
 
         if ((typeof nodeid !== 'string') || (nodeid.length > 256)) return reply({ status: 'error', error: 'Neispravan uređaj.' });
 
-        let task = null, scripts = null, timeout = 60;
+        let scripts = null, timeout = 60;
         if (command.pluginaction === 'runTask') {
-            task = tasks[command.taskId];
-            if (task == null) return reply({ status: 'error', error: 'Nepoznat zadatak: ' + command.taskId });
+            const task = tasks[taskId];
+            if (task == null) return reply({ status: 'error', error: 'Nepoznat zadatak: ' + taskId });
             scripts = task.scripts;
             timeout = task.timeout || 60;
         } else {
             // Arbitrary scripts: site administrators only.
             if (user.user.siteadmin !== SITERIGHT_ADMIN) return reply({ status: 'error', error: 'Prilagođene skripte smiju pokretati samo administratori servera.' });
-            if ((CUSTOM_SHELLS.indexOf(command.shell) < 0) || (typeof command.script !== 'string') || (command.script.length === 0) || (command.script.length > 65535)) {
-                return reply({ status: 'error', error: 'Neispravna skripta ili shell.' });
-            }
-            const s = { shell: command.shell, script: command.script };
-            scripts = (command.shell === 'powershell' || command.shell === 'cmd') ? { win32: s } : { linux: s, freebsd: s, darwin: s };
-            timeout = Math.min(Math.max(parseInt(command.timeout, 10) || 60, 5), 3600);
+            if (CUSTOM_SHELLS.indexOf(command.shell) < 0) return reply({ status: 'error', error: 'Neispravan shell.' });
+            const d = { shell: command.shell, script: command.script };
+            const c = (command.shell === 'powershell' || command.shell === 'cmd') ? customScripts(d, null, command.timeout) : customScripts(null, d, command.timeout);
+            if (c.error) return reply({ status: 'error', error: c.error });
+            scripts = c.scripts;
+            timeout = c.timeout;
         }
 
         webserver.GetNodeWithRights(user.domain, user.user, nodeid, function (node, rights, visible) {
             if ((node == null) || !visible) return reply({ status: 'error', error: 'Uređaj nije pronađen.' });
             if (!canRun(rights)) return reply({ status: 'error', error: 'Nemate pravo pokretanja naredbi na ovom uređaju.' });
 
-            const agent = obj.meshServer.webserver.wsagents[nodeid];
-            if (agent == null) return reply({ status: 'error', error: 'Agent nije spojen (uređaj je offline).' });
-
-            const reqId = crypto.randomBytes(12).toString('hex');
-            const taskId = task ? task.id : '_custom';
-            obj.pending[reqId] = {
-                ws: ws,
-                nodeid: nodeid,
-                taskId: taskId,
-                timer: setTimeout(function () {
-                    const p = obj.pending[reqId];
-                    if (p == null) return;
-                    delete obj.pending[reqId];
-                    sendToBrowser(p.ws, { status: 'error', reqId: reqId, nodeid: nodeid, taskId: taskId, error: 'Agent nije odgovorio. Ako je plugin tek instaliran, ponovno pokrenite MeshCentral server kako bi agenti dobili novi core.' });
-                }, (timeout + 20) * 1000)
-            };
-
-            if (command.pluginaction === 'runCustom') {
-                // Audit trail in the device's event log
-                try {
-                    const targets = ['*', node.meshid, nodeid, user.user._id];
-                    obj.meshServer.DispatchEvent(targets, obj, { etype: 'node', userid: user.user._id, username: user.user.name, nodeid: nodeid, domain: node.domain, action: 'runcommands', msg: 'Mesh Master: prilagođena skripta (' + command.shell + ')' });
-                } catch (ex) { }
-            }
-
+            const err = obj.dispatch(nodeid, taskId, scripts, timeout, function (result) { reply(result); });
+            if (err) return reply({ status: 'error', error: err });
+            if (taskId === '_custom') audit(user.user, node, 'prilagođena skripta (' + command.shell + ')');
             log('run ' + taskId + ' on ' + nodeid + ' by ' + user.user._id);
-            try {
-                agent.send(JSON.stringify({ action: 'plugin', plugin: 'meshmaster', pluginaction: 'runScript', reqId: reqId, timeout: timeout, scripts: scripts }));
-            } catch (ex) {
-                clearTimeout(obj.pending[reqId].timer);
-                delete obj.pending[reqId];
-                return reply({ status: 'error', error: 'Slanje agentu nije uspjelo: ' + ex });
-            }
-            sendToBrowser(ws, { status: 'running', reqId: reqId, nodeid: nodeid, taskId: taskId });
+            reply({ status: 'running' });
         });
     }
 
@@ -135,29 +190,10 @@ module.exports.meshmaster = function (parent) {
         if ((agent == null) || (agent.dbNodeKey !== p.nodeid)) { log('result for ' + command.reqId + ' from wrong agent'); return; }
         clearTimeout(p.timer);
         delete obj.pending[command.reqId];
-
-        const msg = {
-            reqId: command.reqId, nodeid: p.nodeid, taskId: p.taskId,
-            platform: command.platform, exitCode: command.exitCode, durationMs: command.durationMs,
-            stdout: command.stdout || '', stderr: command.stderr || ''
-        };
-        if (command.error) {
-            msg.status = 'error';
-            msg.error = String(command.error);
-        } else if (p.taskId === '_custom') {
-            msg.status = 'done';
-        } else {
-            try {
-                msg.data = tasks[p.taskId].parse(command.platform, msg.stdout);
-                msg.status = 'done';
-                msg.stdout = undefined; // raw output not needed when parsing succeeded
-            } catch (ex) {
-                msg.status = 'error';
-                msg.error = 'Ne mogu obraditi izlaz skripte: ' + ex.message;
-            }
-        }
-        sendToBrowser(p.ws, msg);
+        p.done(buildResult(p.taskId, command));
     }
+
+    obj.canRun = canRun;
 
     // ------------------------------------------------------------------ browser
     // Everything below runs in the MeshCentral web UI (default.handlebars).
