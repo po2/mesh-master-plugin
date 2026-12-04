@@ -63,14 +63,13 @@ test('scanner against fake devices (Node)', async () => {
     assert.deepStrictEqual(r.stats.responders, ['127.0.0.2', '127.0.0.3', '127.0.0.4', '127.0.0.5']);
 });
 
-test('base64 + PowerShell encoding', () => {
+test('base64 + relay script', () => {
     for (let n = 0; n < 40; n++) {
         const bytes = Array.from({ length: n }, (_, i) => (i * 37 + n) & 255);
         assert.strictEqual(S.b64enc(bytes), Buffer.from(bytes).toString('base64'));
         assert.deepStrictEqual(S.b64dec(Buffer.from(bytes).toString('base64')), bytes);
     }
-    assert.strictEqual(S.psEncode(S.RELAY_PS), Buffer.from(S.RELAY_PS, 'utf16le').toString('base64'));
-    assert.ok(S.psEncode(S.RELAY_PS).length < 30000, 'fits the Windows command line');
+    assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(S.RELAY_PS), 'relay script is plain ASCII (written to a .ps1 without BOM)');
     assert.ok(S.RELAY_PS.includes('-1744830452') && S.RELAY_PS.includes('.Connect('), 'connected sockets, SIO_UDP_CONNRESET off');
 });
 
@@ -85,6 +84,13 @@ test('scanner through the UDP relay process (Windows path)', async () => {
         assert.strictEqual(r.stats.transport, 'powershell');
         assert.ok(r.stats.relay.sent > 0 && r.stats.relay.sent === r.stats.relay.lines && r.stats.relay.received > 0, JSON.stringify(r.stats));
         assert.deepStrictEqual(r.printers.map((p) => [p.ip, p.serial]), [['127.0.0.2', 'PHBQK12345'], ['127.0.0.3', 'L1234B5678'], ['127.0.0.4', 'VCF8Z00123']]);
+        // relay started from a temp script file (as on Windows): the file is removed afterwards
+        const tmp = path.join(os.tmpdir(), 'mm-relay-' + Date.now() + '.js');
+        const r3 = await new Promise((res) => S.scan({ ranges: '127.0.0.2', port: 16172, timeout: 300, relayCommand: () => { fs.copyFileSync(path.join(__dirname, 'fake-relay.js'), tmp); return [process.execPath, ['node', tmp], tmp]; } }, res));
+        assert.strictEqual(r3.stats.transport, 'powershell');
+        assert.strictEqual(r3.printers.length, 1);
+        await new Promise((res) => setTimeout(res, 2500));
+        assert.ok(!fs.existsSync(tmp), 'temp relay script removed');
         // relay that cannot start -> falls back to the native socket
         const r2 = await new Promise((res) => S.scan({ ranges: '127.0.0.2', port: 16172, timeout: 300, relayCommand: ['/nonexistent/powershell', ['powershell']] }, res));
         assert.strictEqual(r2.stats.transport, 'native');

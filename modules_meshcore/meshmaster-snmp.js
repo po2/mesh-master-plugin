@@ -214,13 +214,6 @@ function b64dec(s) {
     }
     return out;
 }
-// powershell.exe -EncodedCommand takes base64 of UTF-16LE
-function psEncode(script) {
-    var bytes = [];
-    for (var i = 0; i < script.length; i++) { var c = script.charCodeAt(i); bytes.push(c & 255, (c >> 8) & 255); }
-    return b64enc(bytes);
-}
-
 // ------------------------------------------------------------------ transports
 // A transport sends SNMP packets (byte arrays) and calls onPacket(bytes, fromIp) / onError(text).
 
@@ -234,14 +227,18 @@ function NativeTransport(onPacket, onError) {
         onPacket(b, rinfo && rinfo.address);
     });
     self.sock.on('error', function (e) { onError(String(e)); });
-    self.start = function (cb) { self.sock.bind({ port: 0 }, function () { cb(null); }); };
+    self.sock.on('close', function () { if (!self.closing) onError('socket agenta je zatvoren'); });
+    self.start = function (cb) {
+        try { self.sock.bind({ port: 0, address: '0.0.0.0' }, function () { cb(null); }); }
+        catch (ex) { onError('bind: ' + ex); cb(null); }
+    };
     self.send = function (bytes, port, ip) {
         // Buffer.from(array) returns an empty buffer in MeshAgent (Duktape): fill an allocated one instead.
         var packet = Buffer.alloc(bytes.length);
         for (var i = 0; i < bytes.length; i++) packet[i] = bytes[i];
         self.sock.send(packet, port, ip);
     };
-    self.close = function () { try { self.sock.close(); } catch (ex) { } };
+    self.close = function () { self.closing = true; try { self.sock.close(); } catch (ex) { } };
 }
 
 // Windows: a small PowerShell process does the UDP I/O. A Windows UDP socket reports an ICMP
@@ -288,10 +285,15 @@ var RELAY_PS = [
     "}"
 ].join('\r\n');
 
+// The relay script goes to a temp .ps1 file (-EncodedCommand over ~4 KB gets cut off by the agent's command line).
+// Returns [ executable, argv, tempFile ]
 function relayCommand() {
     var windir = process.env['windir'] || process.env['SystemRoot'] || 'C:\\Windows';
-    return [windir + '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', ['powershell', '-NoProfile', '-NoLogo', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', psEncode(RELAY_PS)]];
+    var file = windir + '\\Temp\\meshmaster_udp_' + Math.random().toString(36).substring(2) + '.ps1';
+    require('fs').writeFileSync(file, RELAY_PS);
+    return [windir + '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', ['powershell', '-NoProfile', '-NoLogo', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file], file];
 }
+function removeFile(f) { if (f) { try { require('fs').unlinkSync(f); } catch (ex) { } } }
 
 // cmd: [ executable, argv including argv[0] ] (MeshAgent's execFile wants argv[0])
 function RelayTransport(cmd, onPacket, onError) {
@@ -301,6 +303,8 @@ function RelayTransport(cmd, onPacket, onError) {
     self.start = function (cb) {
         var called = false;
         var finish = function (err) { if (called) return; called = true; self.ready = !err; if (err) self.close(); cb(err); };
+        if (typeof cmd === 'function') { try { cmd = cmd(); } catch (ex) { return finish('ne mogu zapisati privremenu skriptu: ' + ex); } }
+        self.tempFile = cmd[2];
         try { self.child = require('child_process').execFile(cmd[0], cmd[1], {}); }
         catch (ex) { return finish('ne mogu pokrenuti PowerShell: ' + ex); }
         self.child.stderr.on('data', function (c) { if (!self.ready) self.stderr = ((self.stderr || '') + c.toString()).substring(0, 300); });
@@ -318,6 +322,7 @@ function RelayTransport(cmd, onPacket, onError) {
         });
         self.child.on('exit', function (code) {
             self.exited = true;
+            removeFile(self.tempFile);
             if (called && !self.closed) onError('PowerShell UDP relay je završio usred skeniranja (kod ' + code + ')');
             finish('PowerShell je završio (kod ' + code + ')' + (self.stderr ? ': ' + self.stderr : ''));
         });
@@ -329,11 +334,13 @@ function RelayTransport(cmd, onPacket, onError) {
         if (self.closed) return;
         self.closed = true;
         if (self.startTimer && !self.startTimerFired) { try { clearTimeout(self.startTimer); } catch (ex) { } }
+        if (!self.child || self.exited) removeFile(self.tempFile);
         if (self.child && !self.exited) {
             try { self.child.stdin.write('QUIT\n'); } catch (ex) { }
             // Kept in closingRelays until the timer fires (MeshAgent GCs unreferenced timers)
             var child = self.child, key = ++relayCounter;
-            closingRelays[key] = setTimeout(function () { delete closingRelays[key]; try { child.kill(); } catch (ex) { } }, 2000);
+            var tf = self.tempFile;
+            closingRelays[key] = setTimeout(function () { delete closingRelays[key]; try { child.kill(); } catch (ex) { } removeFile(tf); }, 2000);
         }
     };
 }
@@ -387,7 +394,7 @@ Session.prototype.bind = function (cb) {
         self.transport.start(function () { cb(); });
     };
     if (!useRelay) return native();
-    var t = new RelayTransport(self.opts.relayCommand || relayCommand(), self.onPacket, self.onError);
+    var t = new RelayTransport(self.opts.relayCommand || relayCommand, self.onPacket, self.onError);
     self.relay = t;
     t.start(function (err) {
         if (self.closed) return;
@@ -562,4 +569,4 @@ function scan(options, callback) {
     });
 }
 
-module.exports = { b64enc: b64enc, b64dec: b64dec, psEncode: psEncode, RELAY_PS: RELAY_PS, scan: scan, parseRanges: parseRanges, localRanges: localRanges, encodeRequest: encodeRequest, decodeMessage: decodeMessage, encOid: encOid, encInt: encInt, encStr: encStr, seq: seq, tlv: tlv, intToIp: intToIp, ipToInt: ipToInt, OIDS: O };
+module.exports = { b64enc: b64enc, b64dec: b64dec, RELAY_PS: RELAY_PS, scan: scan, parseRanges: parseRanges, localRanges: localRanges, encodeRequest: encodeRequest, decodeMessage: decodeMessage, encOid: encOid, encInt: encInt, encStr: encStr, seq: seq, tlv: tlv, intToIp: intToIp, ipToInt: ipToInt, OIDS: O };
