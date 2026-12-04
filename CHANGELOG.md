@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.2
+- Tabovi na stranici serijskih brojeva prikazuju se odmah (prije su se pojavljivali tek kad se učitaju podaci).
+
 ## 0.4.1
 - Stranica Mesh Master ima tabove „Pokretanje na više računala“ i „Serijski brojevi računala“ (za administratore; ostali korisnici vide samo serijske brojeve).
 

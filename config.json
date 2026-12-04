@@ -1,7 +1,7 @@
 {
   "name": "Mesh Master",
   "shortName": "meshmaster",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "author": "po2",
   "description": "Pokreće skripte na udaljenim računalima i prikazuje rezultate u MeshCentral sučelju. Prva funkcionalnost: popis spojenih monitora.",
   "hasAdminPanel": true,

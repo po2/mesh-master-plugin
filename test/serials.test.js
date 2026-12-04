@@ -81,6 +81,8 @@ test('routing: serial page open to all users, bulk page still admin only', () =>
     const user = { _id: 'user//ana', domain: '', siteadmin: 0 };
     const page = get(plugin, { page: 'serials' }, user);
     assert.ok(/Serijski brojevi računala/.test(page.body));
+    assert.ok(!page.body.includes('<body class="admin">'), 'no tabs for other users');
+    assert.ok(get(plugin, { page: 'serials' }, { _id: 'user//admin', domain: '', siteadmin: 0xFFFFFFFF }).body.includes('<body class="admin">'), 'tabs in the page for admins');
     assert.strictEqual(get(plugin, {}, user).code, 401);
     assert.strictEqual(get(plugin, { api: 'jobs' }, user).code, 401);
 });
@@ -99,7 +101,7 @@ test('browser: toolbar button + search page logic', () => {
     // search + highlight in views/serials.html: matching ignores spaces/dashes
     const html = fs.readFileSync(path.join(__dirname, '..', 'views', 'serials.html'), 'utf8');
     const script = /<script>([\s\S]*)<\/script>/.exec(html)[1].replace(/\nload\(\);\s*$/, '\n');
-    const c2 = vm.createContext({});
+    const c2 = vm.createContext({ document: { body: { className: '' } } });
     vm.runInContext(script, c2);
     const r = { name: 'PC-1', serial: 'MB-1234 5678', model: 'X' };
     assert.ok(vm.runInContext('matches', c2)(r, vm.runInContext('norm', c2)('12345 678')));
