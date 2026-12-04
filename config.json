@@ -6,9 +6,9 @@
   "description": "Pokreće skripte na udaljenim računalima i prikazuje rezultate u MeshCentral sučelju. Prva funkcionalnost: popis spojenih monitora.",
   "hasAdminPanel": false,
   "homepage": "https://github.com/po2/mesh-master-plugin",
-  "changelogUrl": "https://raw.githubusercontent.com/po2/mesh-master-plugin/claude/inspiring-pascal-yhu2ge/CHANGELOG.md",
-  "configUrl": "https://raw.githubusercontent.com/po2/mesh-master-plugin/claude/inspiring-pascal-yhu2ge/config.json",
-  "downloadUrl": "https://github.com/po2/mesh-master-plugin/archive/refs/heads/claude/inspiring-pascal-yhu2ge.zip",
+  "changelogUrl": "https://raw.githubusercontent.com/po2/mesh-master-plugin/main/CHANGELOG.md",
+  "configUrl": "https://raw.githubusercontent.com/po2/mesh-master-plugin/main/config.json",
+  "downloadUrl": "https://github.com/po2/mesh-master-plugin/archive/refs/heads/main.zip",
   "repository": {
     "type": "git",
     "url": "https://github.com/po2/mesh-master-plugin.git"

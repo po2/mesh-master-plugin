@@ -21,8 +21,8 @@ Uz to, **site administratori** imaju polje *Prilagođena skripta* za pokretanje 
    "settings": { "plugins": { "enabled": true } }
    ```
 2. Ponovno pokrenite MeshCentral, zatim **My Server → Plugins → Download plugin** i upišite URL:
-   `https://raw.githubusercontent.com/po2/mesh-master-plugin/claude/inspiring-pascal-yhu2ge/config.json`
-   (Ako kod kasnije premjestite na drugu granu, npr. `main`, promijenite URL-ove u `config.json`.)
+   `https://raw.githubusercontent.com/po2/mesh-master-plugin/main/config.json`
+   (URL-ovi u `config.json` pokazuju na granu `main`.)
 3. Uključite plugin i **ponovno pokrenite MeshCentral server**. Modul za agenta (`modules_meshcore/meshmaster.js`) ugrađuje se u meshcore, a agenti ga dobivaju kad se ponovno spoje na server.
 
 Ručna instalacija (razvoj): kopirajte repozitorij u `meshcentral-data/plugins/meshmaster` i dodajte `"plugins": { "enabled": true, "list": ["meshmaster"] }` u `settings`.
