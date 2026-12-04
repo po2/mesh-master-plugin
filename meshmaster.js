@@ -1,0 +1,288 @@
+/**
+ * Mesh Master - MeshCentral plugin
+ *
+ * Runs scripts on remote devices through the MeshAgent and shows the results
+ * in a "Mesh Master" tab on the device's Plugins page.
+ *
+ * Flow:
+ *   browser  --{action:'plugin', pluginaction:'runTask'|'runCustom'}-->  server (serveraction, rights check)
+ *   server   --{action:'plugin', pluginaction:'runScript', scripts}-->   agent (modules_meshcore/meshmaster.js)
+ *   agent    --{action:'plugin', pluginaction:'scriptResult'}-->         server (parse output)
+ *   server   --{action:'plugin', method:'taskResult'}-->                 browser (pluginHandler.meshmaster.taskResult)
+ */
+"use strict";
+
+const crypto = require('crypto');
+const tasks = require('./tasks/index.js');
+
+const MESHRIGHT_AGENTCONSOLE = 0x00000010;
+const MESHRIGHT_REMOTECOMMAND = 0x00020000;
+const SITERIGHT_ADMIN = 0xFFFFFFFF;
+const CUSTOM_SHELLS = ['powershell', 'cmd', 'sh', 'bash'];
+
+module.exports.meshmaster = function (parent) {
+    const obj = {};
+    obj.parent = parent;                 // pluginHandler
+    obj.meshServer = parent.parent;      // MeshCentral server
+    obj.pending = {};                    // reqId -> { ws, nodeid, taskId, timer }
+
+    // Functions sent to the browser (they are serialized with toString(), so they
+    // must not use anything from this file's scope).
+    obj.exports = ['onDeviceRefreshEnd', 'taskResult', 'buildUi', 'runTask', 'runCustom', 'render', 'renderMonitors', 'esc', 'copyJson'];
+
+    function log(msg) { try { obj.meshServer.debug('plugins', 'meshmaster: ' + msg); } catch (ex) { } }
+
+    function sendToBrowser(ws, msg) {
+        msg.action = 'plugin';
+        msg.plugin = 'meshmaster';
+        msg.method = 'taskResult';
+        try { ws.send(JSON.stringify(msg)); } catch (ex) { }
+    }
+
+    function canRun(rights) {
+        return (rights === SITERIGHT_ADMIN) || ((rights & MESHRIGHT_REMOTECOMMAND) !== 0) || ((rights & MESHRIGHT_AGENTCONSOLE) !== 0);
+    }
+
+    // ------------------------------------------------------------------ server
+
+    obj.server_startup = function () { log('started, tasks: ' + Object.keys(tasks).join(', ')); };
+
+    obj.serveraction = function (command, myparent, grandparent) {
+        switch (command.pluginaction) {
+            case 'runTask':
+            case 'runCustom':
+                handleUserRequest(command, myparent, grandparent);
+                break;
+            case 'scriptResult':
+                handleAgentResult(command, myparent);
+                break;
+            default:
+                log('unknown pluginaction ' + command.pluginaction);
+        }
+    };
+
+    function handleUserRequest(command, user, webserver) {
+        // "user" is the meshuser.js session object: has .user, .domain, .ws
+        if ((user == null) || (user.ws == null) || (user.user == null)) return;
+        const ws = user.ws;
+        const nodeid = command.nodeid;
+        const reply = (m) => { m.nodeid = nodeid; m.taskId = command.taskId || '_custom'; m.reqId = null; sendToBrowser(ws, m); };
+
+        if ((typeof nodeid !== 'string') || (nodeid.length > 256)) return reply({ status: 'error', error: 'Neispravan uređaj.' });
+
+        let task = null, scripts = null, timeout = 60;
+        if (command.pluginaction === 'runTask') {
+            task = tasks[command.taskId];
+            if (task == null) return reply({ status: 'error', error: 'Nepoznat zadatak: ' + command.taskId });
+            scripts = task.scripts;
+            timeout = task.timeout || 60;
+        } else {
+            // Arbitrary scripts: site administrators only.
+            if (user.user.siteadmin !== SITERIGHT_ADMIN) return reply({ status: 'error', error: 'Prilagođene skripte smiju pokretati samo administratori servera.' });
+            if ((CUSTOM_SHELLS.indexOf(command.shell) < 0) || (typeof command.script !== 'string') || (command.script.length === 0) || (command.script.length > 65535)) {
+                return reply({ status: 'error', error: 'Neispravna skripta ili shell.' });
+            }
+            const s = { shell: command.shell, script: command.script };
+            scripts = (command.shell === 'powershell' || command.shell === 'cmd') ? { win32: s } : { linux: s, freebsd: s, darwin: s };
+            timeout = Math.min(Math.max(parseInt(command.timeout, 10) || 60, 5), 3600);
+        }
+
+        webserver.GetNodeWithRights(user.domain, user.user, nodeid, function (node, rights, visible) {
+            if ((node == null) || !visible) return reply({ status: 'error', error: 'Uređaj nije pronađen.' });
+            if (!canRun(rights)) return reply({ status: 'error', error: 'Nemate pravo pokretanja naredbi na ovom uređaju.' });
+
+            const agent = obj.meshServer.webserver.wsagents[nodeid];
+            if (agent == null) return reply({ status: 'error', error: 'Agent nije spojen (uređaj je offline).' });
+
+            const reqId = crypto.randomBytes(12).toString('hex');
+            const taskId = task ? task.id : '_custom';
+            obj.pending[reqId] = {
+                ws: ws,
+                nodeid: nodeid,
+                taskId: taskId,
+                timer: setTimeout(function () {
+                    const p = obj.pending[reqId];
+                    if (p == null) return;
+                    delete obj.pending[reqId];
+                    sendToBrowser(p.ws, { status: 'error', reqId: reqId, nodeid: nodeid, taskId: taskId, error: 'Agent nije odgovorio. Ako je plugin tek instaliran, ponovno pokrenite MeshCentral server kako bi agenti dobili novi core.' });
+                }, (timeout + 20) * 1000)
+            };
+
+            if (command.pluginaction === 'runCustom') {
+                // Audit trail in the device's event log
+                try {
+                    const targets = ['*', node.meshid, nodeid, user.user._id];
+                    obj.meshServer.DispatchEvent(targets, obj, { etype: 'node', userid: user.user._id, username: user.user.name, nodeid: nodeid, domain: node.domain, action: 'runcommands', msg: 'Mesh Master: prilagođena skripta (' + command.shell + ')' });
+                } catch (ex) { }
+            }
+
+            log('run ' + taskId + ' on ' + nodeid + ' by ' + user.user._id);
+            try {
+                agent.send(JSON.stringify({ action: 'plugin', plugin: 'meshmaster', pluginaction: 'runScript', reqId: reqId, timeout: timeout, scripts: scripts }));
+            } catch (ex) {
+                clearTimeout(obj.pending[reqId].timer);
+                delete obj.pending[reqId];
+                return reply({ status: 'error', error: 'Slanje agentu nije uspjelo: ' + ex });
+            }
+            sendToBrowser(ws, { status: 'running', reqId: reqId, nodeid: nodeid, taskId: taskId });
+        });
+    }
+
+    function handleAgentResult(command, agent) {
+        const p = obj.pending[command.reqId];
+        if (p == null) return;
+        // Only the agent we asked may answer.
+        if ((agent == null) || (agent.dbNodeKey !== p.nodeid)) { log('result for ' + command.reqId + ' from wrong agent'); return; }
+        clearTimeout(p.timer);
+        delete obj.pending[command.reqId];
+
+        const msg = {
+            reqId: command.reqId, nodeid: p.nodeid, taskId: p.taskId,
+            platform: command.platform, exitCode: command.exitCode, durationMs: command.durationMs,
+            stdout: command.stdout || '', stderr: command.stderr || ''
+        };
+        if (command.error) {
+            msg.status = 'error';
+            msg.error = String(command.error);
+        } else if (p.taskId === '_custom') {
+            msg.status = 'done';
+        } else {
+            try {
+                msg.data = tasks[p.taskId].parse(command.platform, msg.stdout);
+                msg.status = 'done';
+                msg.stdout = undefined; // raw output not needed when parsing succeeded
+            } catch (ex) {
+                msg.status = 'error';
+                msg.error = 'Ne mogu obraditi izlaz skripte: ' + ex.message;
+            }
+        }
+        sendToBrowser(p.ws, msg);
+    }
+
+    // ------------------------------------------------------------------ browser
+    // Everything below runs in the MeshCentral web UI (default.handlebars).
+
+    obj.onDeviceRefreshEnd = function (nodeid) {
+        pluginHandler.registerPluginTab({ tabTitle: 'Mesh Master', tabId: 'pluginMeshMaster' });
+        if (window.meshmasterState == null) window.meshmasterState = { node: null, results: {} };
+        if ((window.meshmasterState.node !== nodeid) || (document.getElementById('mmRoot') == null)) {
+            window.meshmasterState.node = nodeid;
+            pluginHandler.meshmaster.buildUi();
+        }
+    };
+
+    obj.buildUi = function () {
+        var isAdmin = (typeof userinfo != 'undefined') && (userinfo.siteadmin == 0xFFFFFFFF);
+        var h = '<div id="mmRoot" style="padding:8px;font-size:13px">';
+        h += '<style>'
+            + '#mmRoot table{border-collapse:collapse;width:100%;margin:6px 0 14px}'
+            + '#mmRoot th,#mmRoot td{border:1px solid #bbb;padding:4px 6px;text-align:left;vertical-align:top}'
+            + '#mmRoot th{background:rgba(127,127,127,.15)}'
+            + '#mmRoot pre{background:rgba(127,127,127,.12);padding:6px;max-height:400px;overflow:auto;white-space:pre-wrap;word-break:break-all}'
+            + '#mmRoot .mmSec{border:1px solid #bbb;border-radius:4px;padding:8px;margin-bottom:12px}'
+            + '#mmRoot .mmErr{color:#c00}#mmRoot .mmMuted{opacity:.7}'
+            + '</style>';
+        h += '<div class="mmSec"><b>Monitori</b> &nbsp; <input type="button" value="Dohvati monitore" onclick="pluginHandler.meshmaster.runTask(\'monitors\')" />';
+        h += ' <span id="mmStatus_monitors" class="mmMuted"></span><div id="mmOut_monitors"></div></div>';
+        if (isAdmin) {
+            h += '<div class="mmSec"><b>Prilagođena skripta</b> <span class="mmMuted">(samo administratori)</span><br />';
+            h += '<select id="mmShell"><option value="powershell">PowerShell (Windows)</option><option value="cmd">cmd (Windows)</option><option value="sh">sh (Linux/macOS)</option><option value="bash">bash (Linux/macOS)</option></select>';
+            h += ' Timeout (s): <input id="mmTimeout" type="number" value="60" min="5" max="3600" style="width:60px" />';
+            h += ' <input type="button" value="Pokreni" onclick="pluginHandler.meshmaster.runCustom()" /> <span id="mmStatus__custom" class="mmMuted"></span>';
+            h += '<textarea id="mmScript" spellcheck="false" style="width:100%;height:120px;font-family:monospace;margin-top:6px" placeholder="Get-ComputerInfo | Select-Object CsName, OsName"></textarea>';
+            h += '<div id="mmOut__custom"></div></div>';
+        }
+        h += '</div>';
+        document.getElementById('pluginMeshMaster').innerHTML = h;
+        var res = window.meshmasterState.results[window.meshmasterState.node] || {};
+        for (var k in res) { pluginHandler.meshmaster.render(res[k]); }
+    };
+
+    obj.esc = function (s) {
+        if (s == null) return '';
+        return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    };
+
+    obj.runTask = function (taskId) {
+        var st = document.getElementById('mmStatus_' + taskId);
+        if (st) st.innerHTML = 'Šaljem zahtjev...';
+        meshserver.send({ action: 'plugin', plugin: 'meshmaster', pluginaction: 'runTask', taskId: taskId, nodeid: window.meshmasterState.node });
+    };
+
+    obj.runCustom = function () {
+        var script = document.getElementById('mmScript').value;
+        if (script.trim() == '') return;
+        document.getElementById('mmStatus__custom').innerHTML = 'Šaljem zahtjev...';
+        meshserver.send({ action: 'plugin', plugin: 'meshmaster', pluginaction: 'runCustom', nodeid: window.meshmasterState.node, shell: document.getElementById('mmShell').value, script: script, timeout: parseInt(document.getElementById('mmTimeout').value) });
+    };
+
+    // Called by the web UI for { action: 'plugin', plugin: 'meshmaster', method: 'taskResult' }
+    obj.taskResult = function (server, msg) {
+        if (window.meshmasterState == null) window.meshmasterState = { node: null, results: {} };
+        var all = window.meshmasterState.results;
+        if (all[msg.nodeid] == null) all[msg.nodeid] = {};
+        msg.time = new Date();
+        all[msg.nodeid][msg.taskId] = msg;
+        if (msg.nodeid == window.meshmasterState.node) pluginHandler.meshmaster.render(msg);
+    };
+
+    obj.render = function (msg) {
+        var mm = pluginHandler.meshmaster, e = mm.esc;
+        var st = document.getElementById('mmStatus_' + msg.taskId), out = document.getElementById('mmOut_' + msg.taskId);
+        if (st == null || out == null) return;
+        if (msg.status == 'running') { st.innerHTML = 'Izvršavam na uređaju...'; return; }
+        var info = msg.time ? msg.time.toLocaleString() : '';
+        if (msg.platform) info += ' · ' + e(msg.platform);
+        if (msg.durationMs != null) info += ' · ' + (msg.durationMs / 1000).toFixed(1) + ' s';
+        if (msg.exitCode != null) info += ' · izlazni kod ' + e(msg.exitCode);
+        st.innerHTML = info;
+        var h = '';
+        if (msg.status == 'error') h += '<div class="mmErr"><b>Greška:</b> ' + e(msg.error) + '</div>';
+        if (msg.data && msg.taskId == 'monitors') h += mm.renderMonitors(msg.data);
+        if (msg.stdout) h += '<div><b>Izlaz:</b></div><pre>' + e(msg.stdout) + '</pre>';
+        if (msg.stderr) h += '<details><summary>stderr</summary><pre>' + e(msg.stderr) + '</pre></details>';
+        out.innerHTML = h;
+    };
+
+    obj.renderMonitors = function (d) {
+        var e = pluginHandler.meshmaster.esc, h = '';
+        if (d.warning) h += '<div class="mmMuted">' + e(d.warning) + '</div>';
+        var mons = d.monitors || [];
+        if (mons.length == 0) {
+            h += '<p>Nije pronađen nijedan monitor.</p>';
+        } else {
+            h += '<table><tr><th>#</th><th>Naziv</th><th>Proizvođač</th><th>Kod proizvoda</th><th>Serijski broj</th><th>Proizveden</th><th>Veličina</th><th>Priključak</th><th>Rezolucija</th><th>Status</th></tr>';
+            for (var i = 0; i < mons.length; i++) {
+                var m = mons[i];
+                var mfg = e(m.manufacturer || m.manufacturerCode || '') + ((m.manufacturer && m.manufacturerCode && m.manufacturerCode != m.manufacturer) ? ' <span class="mmMuted">(' + e(m.manufacturerCode) + ')</span>' : '');
+                var made = m.year ? (m.year + (m.week ? ' / tj. ' + m.week : '')) : '';
+                var size = m.diagonalInch ? (m.diagonalInch + '"' + (m.widthMm ? ' <span class="mmMuted">(' + Math.round(m.widthMm / 10) + '×' + Math.round(m.heightMm / 10) + ' cm)</span>' : '')) : '';
+                h += '<tr><td>' + (i + 1) + '</td><td>' + e(m.name || '—') + (m.note ? '<br /><span class="mmMuted">' + e(m.note) + '</span>' : '') + '</td>'
+                    + '<td>' + mfg + '</td>'
+                    + '<td>' + e(m.productCode) + '</td><td>' + e(m.serial) + '</td><td>' + e(made) + '</td><td>' + size + '</td>'
+                    + '<td>' + e(m.connection) + (m.connector ? '<br /><span class="mmMuted" style="font-size:11px">' + e(m.connector) + '</span>' : '') + '</td>'
+                    + '<td>' + e(m.resolution) + '</td><td>' + (m.active ? 'Aktivan' : 'Neaktivan') + '</td></tr>';
+            }
+            h += '</table>';
+        }
+        var ad = d.adapters || [];
+        if (ad.length > 0) {
+            h += '<b>Grafički adapteri</b><table><tr><th>Naziv</th><th>Trenutna rezolucija</th><th>Osvježavanje</th><th>Driver</th></tr>';
+            for (var j = 0; j < ad.length; j++) {
+                h += '<tr><td>' + e(ad[j].name) + '</td><td>' + e(ad[j].resolution) + '</td><td>' + (ad[j].refresh ? e(ad[j].refresh) + ' Hz' : '') + '</td><td>' + e(ad[j].driver) + '</td></tr>';
+            }
+            h += '</table>';
+        }
+        h += '<input type="button" value="Kopiraj JSON" onclick="pluginHandler.meshmaster.copyJson(\'monitors\')" />';
+        return h;
+    };
+
+    obj.copyJson = function (taskId) {
+        var r = (window.meshmasterState.results[window.meshmasterState.node] || {})[taskId];
+        if (r == null || r.data == null) return;
+        var txt = JSON.stringify(r.data, null, 2);
+        if (navigator.clipboard) { navigator.clipboard.writeText(txt); } else { prompt('JSON', txt); }
+    };
+
+    return obj;
+};
