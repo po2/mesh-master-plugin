@@ -63,6 +63,35 @@ test('scanner against fake devices (Node)', async () => {
     assert.deepStrictEqual(r.stats.responders, ['127.0.0.2', '127.0.0.3', '127.0.0.4', '127.0.0.5']);
 });
 
+test('base64 + PowerShell encoding', () => {
+    for (let n = 0; n < 40; n++) {
+        const bytes = Array.from({ length: n }, (_, i) => (i * 37 + n) & 255);
+        assert.strictEqual(S.b64enc(bytes), Buffer.from(bytes).toString('base64'));
+        assert.deepStrictEqual(S.b64dec(Buffer.from(bytes).toString('base64')), bytes);
+    }
+    assert.strictEqual(S.psEncode(S.RELAY_PS), Buffer.from(S.RELAY_PS, 'utf16le').toString('base64'));
+    assert.ok(S.psEncode(S.RELAY_PS).length < 30000, 'fits the Windows command line');
+    assert.ok(S.RELAY_PS.includes('-1744830452'), 'SIO_UDP_CONNRESET off');
+});
+
+test('scanner through the UDP relay process (Windows path)', async () => {
+    const f = await new Promise((res) => { const x = fake.start(16172, () => res(x)); });
+    const relay = [process.execPath, ['node', path.join(__dirname, 'fake-relay.js')]];
+    // Node's execFile takes argv without argv[0]; MeshAgent's includes it -> tests pass a Node-style shim
+    const cp = require('child_process'), orig = cp.execFile;
+    cp.execFile = (file, args, o) => orig(file, args.slice(1), o);
+    try {
+        const r = await new Promise((res) => S.scan({ ranges: '127.0.0.1-127.0.0.6', port: 16172, timeout: 300, relayCommand: relay }, res));
+        assert.strictEqual(r.stats.transport, 'powershell');
+        assert.deepStrictEqual(r.printers.map((p) => [p.ip, p.serial]), [['127.0.0.2', 'PHBQK12345'], ['127.0.0.3', 'L1234B5678'], ['127.0.0.4', 'VCF8Z00123']]);
+        // relay that cannot start -> falls back to the native socket
+        const r2 = await new Promise((res) => S.scan({ ranges: '127.0.0.2', port: 16172, timeout: 300, relayCommand: ['/nonexistent/powershell', ['powershell']] }, res));
+        assert.strictEqual(r2.stats.transport, 'native');
+        assert.strictEqual(r2.printers.length, 1);
+        assert.match(r2.stats.socketErrors.join(' '), /relay/);
+    } finally { cp.execFile = orig; f.close(); }
+});
+
 function env() {
     const datapath = fs.mkdtempSync(path.join(os.tmpdir(), 'mmtest-'));
     const sent = {};

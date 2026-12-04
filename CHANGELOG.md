@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2
+- Ispravak: na Windows računalima skeniranje pisača nije primalo nijedan SNMP odgovor. Windows UDP socket ICMP „port unreachable“ od skeniranih računala bez SNMP-a javlja kao grešku pri primanju (WSAECONNRESET) i socket agenta nakon toga ne prima pakete. Na Windowsima UDP sada šalje i prima mali PowerShell proces s isključenim tim ponašanjem (SIO_UDP_CONNRESET); ako se ne pokrene, koristi se socket agenta.
+- Dijagnostika prikazuje i koji je UDP način korišten.
+
 ## 0.3.1
 - Skeniranje pisača: dijagnostika (broj poslanih SNMP upita i primljenih odgovora, koji su uređaji odgovorili) i savjeti kad se ništa ne pronađe.
 - Odgovori se povezuju samo po ID-u zahtjeva (oblik adrese pošiljatelja nije isti na svim platformama agenta).

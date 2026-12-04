@@ -341,7 +341,7 @@ module.exports.meshmaster = function (parent) {
         var e = pluginHandler.meshmaster.esc, h = '';
         h += '<div class="mmMuted">Skenirano ' + (d.scanned || 0) + ' adresa (' + e((d.ranges || []).join(', ')) + ')' + (d.notes && d.notes.length ? ' · ' + e(d.notes.join('; ')) : '') + '</div>';
         var ps = d.printers || [];
-        if (d.stats) h += '<div class="mmMuted">SNMP upita: ' + d.stats.sent + ', odgovora: ' + d.stats.received + (d.stats.decodeErrors ? ', neispravnih: ' + d.stats.decodeErrors : '') + (d.stats.sendErrors ? ', greške slanja: ' + d.stats.sendErrors : '') + ((d.stats.socketErrors && d.stats.socketErrors.length) ? ' · ' + e(d.stats.socketErrors.join('; ')) : '') + '</div>';
+        if (d.stats) h += '<div class="mmMuted">' + (d.stats.transport ? 'UDP: ' + e(d.stats.transport) + ' · ' : '') + 'SNMP upita: ' + d.stats.sent + ', odgovora: ' + d.stats.received + (d.stats.decodeErrors ? ', neispravnih: ' + d.stats.decodeErrors : '') + (d.stats.sendErrors ? ', greške slanja: ' + d.stats.sendErrors : '') + ((d.stats.socketErrors && d.stats.socketErrors.length) ? ' · ' + e(d.stats.socketErrors.join('; ')) : '') + '</div>';
         if (ps.length == 0) {
             h += '<p>Nije pronađen nijedan pisač.</p>';
             var st = d.stats;

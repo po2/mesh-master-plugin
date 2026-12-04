@@ -19,6 +19,7 @@ const jobs = [
     { reqId: 'noplatform', timeout: 5, scripts: { win32: { shell: 'powershell', script: 'x' } } },
     { reqId: 'monitors', timeout: 20, scripts: monitors.scripts },
     { reqId: 'snmp', pluginaction: 'snmpScan', timeout: 20, options: { ranges: '127.0.0.1-127.0.0.6', port: 16161, timeout: 400 } },
+    { reqId: 'snmprelay', pluginaction: 'snmpScan', timeout: 20, options: { ranges: '127.0.0.1-127.0.0.6', port: 16161, timeout: 400, relayCommand: [process.execPath, ['node', path.join(__dirname, 'fake-relay.js')]] } },
     { reqId: 'snmpbad', pluginaction: 'snmpScan', timeout: 20, options: { ranges: '10.0.0.0/8' } }
 ];
 const src = 'var module = { exports: {} };\n' + mod + '\n' +
@@ -56,6 +57,10 @@ if (replies.snmp) {
     check('v1-only printer', r.printers[1].snmpVersion === 'v1' && r.printers[1].pageCount === 120044, r.printers[1]);
     check('vendor serial fallback', r.printers[2].serial === 'VCF8Z00123', r.printers[2]);
 }
+if (replies.snmprelay) {
+    const r = printers.parse(replies.snmprelay.platform, replies.snmprelay.stdout);
+    check('snmp via relay process in agent runtime', r.stats.transport === 'powershell' && r.printers.length === 3 && r.printers[2].serial === 'VCF8Z00123', r.stats);
+} else check('snmp via relay process in agent runtime', false, 'no reply');
 check('snmp range validation', replies.snmpbad && /\/16/.test(replies.snmpbad.error), replies.snmpbad);
 check('temp files cleaned', fs.readdirSync('/tmp').filter((f) => f.startsWith('meshmaster_')).length === 0);
 process.exit(fail ? 1 : 0);

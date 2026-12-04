@@ -189,22 +189,154 @@ var VENDOR_SERIALS = [
     '1.3.6.1.4.1.641.2.1.2.1.6.1'               // Lexmark
 ];
 
-// MeshAgent (Duktape) garbage-collects sockets and timers nothing global refers to,
+// MeshAgent (Duktape) garbage-collects sockets, child processes and timers nothing global refers to,
 // so every active session is kept here until its scan finishes.
-var activeSessions = {}, sessionCounter = 0;
+var activeSessions = {}, sessionCounter = 0, closingRelays = {}, relayCounter = 0;
+
+// ------------------------------------------------------------------ base64 (no Buffer tricks: MeshAgent's Buffer differs from Node's)
+
+var B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+function b64enc(bytes) {
+    var out = '', i;
+    for (i = 0; i + 2 < bytes.length; i += 3) { var n = (bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2]; out += B64.charAt(n >> 18) + B64.charAt((n >> 12) & 63) + B64.charAt((n >> 6) & 63) + B64.charAt(n & 63); }
+    var rest = bytes.length - i;
+    if (rest === 1) { var a = bytes[i] << 16; out += B64.charAt(a >> 18) + B64.charAt((a >> 12) & 63) + '=='; }
+    else if (rest === 2) { var c = (bytes[i] << 16) | (bytes[i + 1] << 8); out += B64.charAt(c >> 18) + B64.charAt((c >> 12) & 63) + B64.charAt((c >> 6) & 63) + '='; }
+    return out;
+}
+function b64dec(s) {
+    var out = [], bits = 0, acc = 0;
+    for (var i = 0; i < s.length; i++) {
+        var v = B64.indexOf(s.charAt(i));
+        if (v < 0) continue;
+        acc = (acc << 6) | v; bits += 6;
+        if (bits >= 8) { bits -= 8; out.push((acc >> bits) & 255); }
+    }
+    return out;
+}
+// powershell.exe -EncodedCommand takes base64 of UTF-16LE
+function psEncode(script) {
+    var bytes = [];
+    for (var i = 0; i < script.length; i++) { var c = script.charCodeAt(i); bytes.push(c & 255, (c >> 8) & 255); }
+    return b64enc(bytes);
+}
+
+// ------------------------------------------------------------------ transports
+// A transport sends SNMP packets (byte arrays) and calls onPacket(bytes, fromIp) / onError(text).
+
+// MeshAgent's / Node's own UDP socket
+function NativeTransport(onPacket, onError) {
+    var self = this;
+    self.name = 'native';
+    self.sock = require('dgram').createSocket({ type: 'udp4' });
+    self.sock.on('message', function (msg, rinfo) {
+        var b = []; for (var i = 0; i < msg.length; i++) b.push(msg[i]);
+        onPacket(b, rinfo && rinfo.address);
+    });
+    self.sock.on('error', function (e) { onError(String(e)); });
+    self.start = function (cb) { self.sock.bind({ port: 0 }, function () { cb(null); }); };
+    self.send = function (bytes, port, ip) {
+        // Buffer.from(array) returns an empty buffer in MeshAgent (Duktape): fill an allocated one instead.
+        var packet = Buffer.alloc(bytes.length);
+        for (var i = 0; i < bytes.length; i++) packet[i] = bytes[i];
+        self.sock.send(packet, port, ip);
+    };
+    self.close = function () { try { self.sock.close(); } catch (ex) { } };
+}
+
+// Windows: a small PowerShell process does the UDP I/O. A Windows UDP socket reports an ICMP
+// "port unreachable" (sent by every scanned host without SNMP) as an error on the next receive
+// (WSAECONNRESET); the agent's socket stops receiving after that and the printers' replies are lost.
+// The relay turns that off (SIO_UDP_CONNRESET) and ignores receive errors.
+// Protocol on stdin:  "<ip> <port> <base64>"  /  "QUIT";  stdout: "READY", "PKT <ip> <base64>", "ERR <text>"
+var RELAY_PS = [
+    "$ErrorActionPreference = 'Stop'",
+    "$u = New-Object System.Net.Sockets.UdpClient(0)",
+    "try { [void]$u.Client.IOControl(-1744830452, [byte[]](0,0,0,0), $null) } catch { }",
+    "try { $u.Client.ReceiveBufferSize = 1048576 } catch { }",
+    // [Console]::In.ReadLineAsync() runs synchronously in .NET Framework (it would block the loop): use the raw stream
+    "$in = New-Object System.IO.StreamReader([Console]::OpenStandardInput()); $out = [Console]::Out",
+    "$ep = New-Object System.Net.IPEndPoint([System.Net.IPAddress]::Any, 0)",
+    "$t = $in.ReadLineAsync()",
+    "$out.WriteLine('READY'); $out.Flush()",
+    "while ($true) {",
+    "  $busy = $false",
+    "  while ($t.IsCompleted) {",
+    "    $l = $t.Result",
+    "    if (($l -eq $null) -or ($l -eq 'QUIT')) { $u.Close(); exit 0 }",
+    "    $p = $l.Split(' ')",
+    "    if ($p.Length -eq 3) { try { $b = [Convert]::FromBase64String($p[2]); [void]$u.Send($b, $b.Length, $p[0], [int]$p[1]) } catch { $out.WriteLine('ERR ' + $_.Exception.Message) } }",
+    "    $t = $in.ReadLineAsync(); $busy = $true",
+    "  }",
+    "  while ($u.Available -gt 0) {",
+    "    try { $r = $u.Receive([ref]$ep); $out.WriteLine('PKT ' + $ep.Address.ToString() + ' ' + [Convert]::ToBase64String($r)) } catch { }",
+    "    $busy = $true",
+    "  }",
+    "  if ($busy) { $out.Flush() } else { Start-Sleep -Milliseconds 5 }",
+    "}"
+].join('\r\n');
+
+function relayCommand() {
+    var windir = process.env['windir'] || process.env['SystemRoot'] || 'C:\\Windows';
+    return [windir + '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', ['powershell', '-NoProfile', '-NoLogo', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', psEncode(RELAY_PS)]];
+}
+
+// cmd: [ executable, argv including argv[0] ] (MeshAgent's execFile wants argv[0])
+function RelayTransport(cmd, onPacket, onError) {
+    var self = this;
+    self.name = 'powershell';
+    self.buf = '';
+    self.start = function (cb) {
+        var called = false;
+        var finish = function (err) { if (called) return; called = true; self.ready = !err; if (err) self.close(); cb(err); };
+        try { self.child = require('child_process').execFile(cmd[0], cmd[1], {}); }
+        catch (ex) { return finish('ne mogu pokrenuti PowerShell: ' + ex); }
+        self.child.stderr.on('data', function (c) { if (!self.ready) self.stderr = ((self.stderr || '') + c.toString()).substring(0, 300); });
+        self.child.stdout.on('data', function (c) {
+            self.buf += c.toString();
+            var nl;
+            while ((nl = self.buf.indexOf('\n')) >= 0) {
+                var line = self.buf.substring(0, nl).replace(/\r$/, '');
+                self.buf = self.buf.substring(nl + 1);
+                if (line === 'READY') { finish(null); continue; }
+                if (line.indexOf('PKT ') === 0) { var sp = line.indexOf(' ', 4); if (sp > 0) onPacket(b64dec(line.substring(sp + 1)), line.substring(4, sp)); continue; }
+                if (line.indexOf('ERR ') === 0) onError(line.substring(4));
+            }
+        });
+        self.child.on('exit', function (code) {
+            self.exited = true;
+            if (called && !self.closed) onError('PowerShell UDP relay je završio usred skeniranja (kod ' + code + ')');
+            finish('PowerShell je završio (kod ' + code + ')' + (self.stderr ? ': ' + self.stderr : ''));
+        });
+        // No READY within 15 s: give up (the session falls back to the native socket)
+        self.startTimer = setTimeout(function () { self.startTimerFired = true; finish('PowerShell se nije pokrenuo na vrijeme'); }, 15000);
+    };
+    self.send = function (bytes, port, ip) { self.child.stdin.write(ip + ' ' + port + ' ' + b64enc(bytes) + '\n'); };
+    self.close = function () {
+        if (self.closed) return;
+        self.closed = true;
+        if (self.startTimer && !self.startTimerFired) { try { clearTimeout(self.startTimer); } catch (ex) { } }
+        if (self.child && !self.exited) {
+            try { self.child.stdin.write('QUIT\n'); } catch (ex) { }
+            // Kept in closingRelays until the timer fires (MeshAgent GCs unreferenced timers)
+            var child = self.child, key = ++relayCounter;
+            closingRelays[key] = setTimeout(function () { delete closingRelays[key]; try { child.kill(); } catch (ex) { } }, 2000);
+        }
+    };
+}
+
+// ------------------------------------------------------------------ SNMP session
 
 function Session(opts) {
     var self = this;
     self.opts = opts;
-    self.pending = {};       // reqId -> { cb, deadline, tries, packet, ip }
+    self.pending = {};       // reqId -> { cb, deadline, tries, bytes, ip }
     self.nextId = Math.floor(Math.random() * 1000000) + 1;
     // Diagnostics returned with the result, so "nothing found" can be told apart from "nothing answered"
-    self.stats = { sent: 0, sendErrors: 0, received: 0, decodeErrors: 0, unmatched: 0, socketErrors: [], responders: {} };
-    self.sock = require('dgram').createSocket({ type: 'udp4' });
-    self.sock.on('message', function (msg, rinfo) {
+    self.stats = { transport: null, sent: 0, sendErrors: 0, received: 0, decodeErrors: 0, unmatched: 0, socketErrors: [], responders: {} };
+    self.onPacket = function (b) {
         var st = self.stats;
         st.received++;
-        var b = []; for (var i = 0; i < msg.length; i++) b.push(msg[i]);
         var m; try { m = decodeMessage(b); } catch (ex) { st.decodeErrors++; return; }
         // Matched by request id only: the reply address format (rinfo) is not the same on every agent platform
         var p = self.pending[m.reqId];
@@ -213,11 +345,12 @@ function Session(opts) {
         st.responders[p.ip]++;
         delete self.pending[m.reqId];
         safe(function () { p.cb(null, m); });
-    });
-    self.sock.on('error', function (e) { if (self.stats.socketErrors.length < 5) self.stats.socketErrors.push(String(e)); });
+    };
+    self.onError = function (e) { if (self.stats.socketErrors.length < 5) self.stats.socketErrors.push(e); };
     // One ticker per session instead of a timer per request: in MeshAgent clearTimeout() on a fired
     // timer throws, and an exception inside a timer callback makes other timers get lost.
     self.ticker = setInterval(function () {
+        if (!self.transport) return;
         var now = Date.now();
         for (var id in self.pending) {
             var p = self.pending[id];
@@ -229,28 +362,46 @@ function Session(opts) {
     }, 100);
 }
 function safe(f) { try { f(); } catch (ex) { try { console.log('meshmaster-snmp: ' + ex); } catch (e2) { } } }
-Session.prototype.bind = function (cb) { this.sock.bind({ port: 0 }, cb); };
+// Opens the transport: opts.transport 'native' | 'powershell' | 'auto' (PowerShell on Windows, native elsewhere);
+// opts.relayCommand overrides the relay process (tests). Falls back to native if the relay does not start.
+Session.prototype.bind = function (cb) {
+    var self = this, mode = self.opts.transport || 'auto';
+    var useRelay = (mode === 'powershell') || (mode === 'auto' && (process.platform === 'win32' || self.opts.relayCommand));
+    var native = function (note) {
+        if (note) self.onError(note);
+        self.transport = new NativeTransport(self.onPacket, self.onError);
+        self.stats.transport = 'native';
+        self.transport.start(function () { cb(); });
+    };
+    if (!useRelay) return native();
+    var t = new RelayTransport(self.opts.relayCommand || relayCommand(), self.onPacket, self.onError);
+    self.relay = t;
+    t.start(function (err) {
+        if (self.closed) return;
+        if (err) return native('PowerShell UDP relay: ' + err + ' (koristi se socket agenta)');
+        self.transport = t;
+        self.stats.transport = 'powershell';
+        cb();
+    });
+};
 Session.prototype.close = function () {
     if (this.closed) return;
     this.closed = true;
     try { clearInterval(this.ticker); } catch (ex) { }
-    try { this.sock.close(); } catch (ex) { }
+    if (this.transport) this.transport.close();
+    else if (this.relay) this.relay.close();
     this.pending = {};
 };
 Session.prototype.send = function (p) {
     p.tries++;
     p.deadline = Date.now() + this.opts.timeout;
     this.stats.sent++;
-    try { this.sock.send(p.packet, this.opts.port, p.ip); } catch (ex) { this.stats.sendErrors++; if (this.stats.socketErrors.length < 5) this.stats.socketErrors.push(String(ex)); }
+    try { this.transport.send(p.bytes, this.opts.port, p.ip); } catch (ex) { this.stats.sendErrors++; this.onError(String(ex)); }
 };
 Session.prototype.request = function (ip, version, pduType, oids, cb) {
     var self = this, id = self.nextId++;
     if (self.nextId > 2000000000) self.nextId = 1;
-    var bytes = encodeRequest(version, self.opts.community, pduType, id, oids);
-    // Buffer.from(array) returns an empty buffer in MeshAgent (Duktape): fill an allocated one instead.
-    var packet = Buffer.alloc(bytes.length);
-    for (var bi = 0; bi < bytes.length; bi++) packet[bi] = bytes[bi];
-    var p = { cb: cb, tries: 0, ip: ip, packet: packet };
+    var p = { cb: cb, tries: 0, ip: ip, bytes: encodeRequest(version, self.opts.community, pduType, id, oids) };
     self.pending[id] = p;
     self.send(p);
 };
@@ -356,7 +507,9 @@ function scan(options, callback) {
         timeout: (options && options.timeout) || 1500,
         retries: (options && options.retries != null) ? options.retries : 1,
         concurrency: (options && options.concurrency) || 64,
-        maxHosts: (options && options.maxHosts) || 4096
+        maxHosts: (options && options.maxHosts) || 4096,
+        transport: (options && options.transport) || 'auto',
+        relayCommand: (options && options.relayCommand) || null
     };
     var result = { started: Date.now(), printers: [], others: [], notes: [] };
     var rangeText = options && options.ranges ? String(options.ranges).trim() : '';
@@ -381,7 +534,7 @@ function scan(options, callback) {
                         var st = s.stats, resp = [];
                         for (var rip in st.responders) resp.push(rip);
                         resp.sort(function (a, b) { return ipToInt(a) - ipToInt(b); });
-                        result.stats = { sent: st.sent, sendErrors: st.sendErrors, received: st.received, decodeErrors: st.decodeErrors, unmatched: st.unmatched, socketErrors: st.socketErrors, responders: resp.slice(0, 100), responderCount: resp.length };
+                        result.stats = { transport: st.transport, sent: st.sent, sendErrors: st.sendErrors, received: st.received, decodeErrors: st.decodeErrors, unmatched: st.unmatched, socketErrors: st.socketErrors, responders: resp.slice(0, 100), responderCount: resp.length };
                         s.close();
                         delete activeSessions[sid];
                         result.durationMs = Date.now() - result.started;
@@ -396,4 +549,4 @@ function scan(options, callback) {
     });
 }
 
-module.exports = { scan: scan, parseRanges: parseRanges, localRanges: localRanges, encodeRequest: encodeRequest, decodeMessage: decodeMessage, encOid: encOid, encInt: encInt, encStr: encStr, seq: seq, tlv: tlv, intToIp: intToIp, ipToInt: ipToInt, OIDS: O };
+module.exports = { b64enc: b64enc, b64dec: b64dec, psEncode: psEncode, RELAY_PS: RELAY_PS, scan: scan, parseRanges: parseRanges, localRanges: localRanges, encodeRequest: encodeRequest, decodeMessage: decodeMessage, encOid: encOid, encInt: encInt, encStr: encStr, seq: seq, tlv: tlv, intToIp: intToIp, ipToInt: ipToInt, OIDS: O };
