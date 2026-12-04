@@ -1,9 +1,9 @@
 {
   "name": "Mesh Master",
   "shortName": "meshmaster",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "author": "po2",
-  "description": "Pokreće skripte na udaljenim računalima i prikazuje rezultate u MeshCentral sučelju. Prva funkcionalnost: popis spojenih monitora.",
+  "description": "Pokreće skripte na udaljenim računalima i prikazuje rezultate u MeshCentral sučelju.",
   "hasAdminPanel": true,
   "homepage": "https://github.com/po2/mesh-master-plugin",
   "changelogUrl": "https://raw.githubusercontent.com/po2/mesh-master-plugin/main/CHANGELOG.md",

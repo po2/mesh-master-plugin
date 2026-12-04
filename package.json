@@ -1,8 +1,8 @@
 {
   "name": "meshcentral-meshmaster",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "private": true,
-  "description": "MeshCentral plugin: run scripts on remote devices and show results (monitor inventory)",
+  "description": "MeshCentral plugin: run scripts on remote devices and show the results in the MeshCentral UI",
   "scripts": {
     "test": "node --test test/parsers.test.js test/server.test.js test/bulk.test.js test/printers.test.js test/serials.test.js"
   },

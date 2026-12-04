@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.3
+- Novi opis plugina: „Pokreće skripte na udaljenim računalima i prikazuje rezultate u MeshCentral sučelju.“
+
 ## 0.4.2
 - Tabovi na stranici serijskih brojeva prikazuju se odmah (prije su se pojavljivali tek kad se učitaju podaci).
 
