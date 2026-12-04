@@ -12,6 +12,7 @@ const fs = require('fs'), path = require('path'), os = require('os'), https = re
 
 const CONFIG_URL = 'https://raw.githubusercontent.com/po2/mesh-master-plugin/main/config.json';
 const cp = require('child_process');
+let mcProc = null; // { pid, uid, gid, user }
 
 // Finds meshcentral-data: argument, then common install locations, then the running MeshCentral process.
 function findDataPath() {
@@ -33,6 +34,7 @@ function findDataPath() {
             if (!/meshcentral/i.test(cmd) || /diagnose-install/.test(cmd)) continue;
             let cwd = null; try { cwd = fs.readlinkSync('/proc/' + pid + '/cwd'); } catch (ex) { }
             let user = ''; try { const st = fs.statSync('/proc/' + pid); user = 'uid ' + st.uid; try { user = cp.execSync('id -nu ' + st.uid).toString().trim(); } catch (ex) { } } catch (ex) { }
+            if ((mcProc == null) || (mcProc.uid === 0)) { try { const st = fs.statSync('/proc/' + pid); mcProc = { pid: pid, uid: st.uid, gid: st.gid, user: user }; } catch (ex) { } }
             console.log('Pronađen MeshCentral proces ' + pid + ' (korisnik: ' + user + '): ' + cmd.trim().substring(0, 150));
             if (cwd) { candidates.unshift(path.join(cwd, 'meshcentral-data'), path.join(cwd, '..', 'meshcentral-data'), path.join(cwd, '..', '..', 'meshcentral-data')); }
         }
@@ -126,6 +128,30 @@ function get(url, proxy) {
         try { fs.writeFileSync(f, 'x'); fs.unlinkSync(f); ok('može se pisati u ' + dir); }
         catch (ex) { bad('NE može se pisati u ' + dir + ': ' + ex.code + ' – pokrenite MeshCentral kao korisnik koji ima pravo pisanja, ili popravite vlasništvo mape'); }
     }
+    // When run as root, the checks above always pass: check again for MeshCentral's own user.
+    if (mcProc && (typeof process.getuid === 'function') && (process.getuid() !== mcProc.uid)) {
+        console.log('\n5) Prava za korisnika pod kojim radi MeshCentral: ' + mcProc.user + ' (uid ' + mcProc.uid + ')');
+        let groups = [mcProc.gid];
+        try { groups = cp.execSync('id -G ' + mcProc.uid).toString().trim().split(/\s+/).map(Number); } catch (ex) { }
+        const canWrite = (st) => (mcProc.uid === 0) || ((st.uid === mcProc.uid) && (st.mode & 0o200)) || ((groups.indexOf(st.gid) >= 0) && (st.mode & 0o020)) || (st.mode & 0o002);
+        const owner = (st) => { let u = String(st.uid); try { u = cp.execSync('id -nu ' + st.uid + ' 2>/dev/null').toString().trim() || u; } catch (ex) { } return u; };
+        const bads = [];
+        const walk = (p) => {
+            let st; try { st = fs.statSync(p); } catch (ex) { return; }
+            if (!canWrite(st)) bads.push(p + ' (vlasnik: ' + owner(st) + ', prava: ' + (st.mode & 0o777).toString(8) + ')');
+            if (st.isDirectory()) { for (const f of fs.readdirSync(p)) walk(path.join(p, f)); }
+        };
+        if (fs.existsSync(pluginsDir)) { try { if (!canWrite(fs.statSync(pluginsDir))) bads.push(pluginsDir); } catch (ex) { } }
+        walk(path.join(pluginsDir, 'meshmaster'));
+        if (bads.length) {
+            bad(mcProc.user + ' NE može pisati u ' + bads.length + ' mapa/datoteka, npr.:');
+            for (const x of bads.slice(0, 8)) info(x);
+            info('Popravak:  sudo chown -R ' + mcProc.user + ': ' + pluginsDir);
+        } else ok(mcProc.user + ' može pisati u mapu plugina i sve njegove datoteke');
+    } else if (!mcProc) {
+        info('MeshCentral proces nije pronađen (ne radi, ili je u Dockeru) – prava su provjerena samo za trenutnog korisnika.');
+    }
+
     const installed = path.join(pluginsDir, 'meshmaster', 'config.json');
     if (fs.existsSync(installed)) { try { info('trenutno instalirana verzija (u mapi): ' + JSON.parse(fs.readFileSync(installed, 'utf8')).version); } catch (ex) { } }
 
