@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1
+- Skeniranje pisača: dijagnostika (broj poslanih SNMP upita i primljenih odgovora, koji su uređaji odgovorili) i savjeti kad se ništa ne pronađe.
+- Odgovori se povezuju samo po ID-u zahtjeva (oblik adrese pošiljatelja nije isti na svim platformama agenta).
+- Ako uređaj odbije SNMP v2c upit s više OID-ova, ponovno se pita jedan po jedan.
+
 ## 0.3.0
 - Novi zadatak "Pisači u mreži (SNMP)": agent skenira lokalnu mrežu (ili zadane raspone) i dohvaća proizvođača, model, serijski broj, broj ispisa, tonere, lokaciju i MAC (SNMP v1/v2c, Printer-MIB + vrijednosti proizvođača).
 - Dostupno na kartici uređaja i u skupnom pokretanju; CSV spaja isti pisač koji je pronašlo više računala.

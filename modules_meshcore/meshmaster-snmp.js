@@ -198,16 +198,23 @@ function Session(opts) {
     self.opts = opts;
     self.pending = {};       // reqId -> { cb, deadline, tries, packet, ip }
     self.nextId = Math.floor(Math.random() * 1000000) + 1;
+    // Diagnostics returned with the result, so "nothing found" can be told apart from "nothing answered"
+    self.stats = { sent: 0, sendErrors: 0, received: 0, decodeErrors: 0, unmatched: 0, socketErrors: [], responders: {} };
     self.sock = require('dgram').createSocket({ type: 'udp4' });
     self.sock.on('message', function (msg, rinfo) {
+        var st = self.stats;
+        st.received++;
         var b = []; for (var i = 0; i < msg.length; i++) b.push(msg[i]);
-        var m; try { m = decodeMessage(b); } catch (ex) { return; }
+        var m; try { m = decodeMessage(b); } catch (ex) { st.decodeErrors++; return; }
+        // Matched by request id only: the reply address format (rinfo) is not the same on every agent platform
         var p = self.pending[m.reqId];
-        if (p == null || (rinfo && rinfo.address && rinfo.address !== p.ip)) return;
+        if (p == null) { st.unmatched++; return; }
+        if (!st.responders[p.ip]) st.responders[p.ip] = 0;
+        st.responders[p.ip]++;
         delete self.pending[m.reqId];
         safe(function () { p.cb(null, m); });
     });
-    self.sock.on('error', function () { });
+    self.sock.on('error', function (e) { if (self.stats.socketErrors.length < 5) self.stats.socketErrors.push(String(e)); });
     // One ticker per session instead of a timer per request: in MeshAgent clearTimeout() on a fired
     // timer throws, and an exception inside a timer callback makes other timers get lost.
     self.ticker = setInterval(function () {
@@ -233,7 +240,8 @@ Session.prototype.close = function () {
 Session.prototype.send = function (p) {
     p.tries++;
     p.deadline = Date.now() + this.opts.timeout;
-    try { this.sock.send(p.packet, this.opts.port, p.ip); } catch (ex) { }
+    this.stats.sent++;
+    try { this.sock.send(p.packet, this.opts.port, p.ip); } catch (ex) { this.stats.sendErrors++; if (this.stats.socketErrors.length < 5) this.stats.socketErrors.push(String(ex)); }
 };
 Session.prototype.request = function (ip, version, pduType, oids, cb) {
     var self = this, id = self.nextId++;
@@ -288,16 +296,18 @@ Session.prototype.walk = function (ip, version, column, max, cb) {
 function scanHost(s, ipInt, done) {
     var ip = intToIp(ipInt);
     var probe = [O.sysDescr, O.sysObjectID, O.sysName, O.sysLocation, O.hrDeviceType, O.hrDeviceDescr, O.prtSerial, O.prtLifeCount];
-    var answered = 0, v2 = null, v1 = null, finished = false;
+    var answered = 0, v2 = null, v1 = null, v2err = false, finished = false;
     // Probe with v2c (all OIDs) and v1 (sysDescr only) at the same time; prefer v2c.
     var check = function () {
         if (finished || answered < 2) return;
         finished = true;
         if (v2) return details(s, ip, 1, v2, done);
         if (v1) return s.getEach(ip, 0, probe.slice(1), function (err, r) { for (var k in r) v1[k] = r[k]; details(s, ip, 0, v1, done); });
+        // v2c answered with an error (some devices reject a multi-OID request): ask one OID at a time
+        if (v2err) return s.getEach(ip, 1, probe, function (err, r) { var n = 0; for (var k in r) n++; if (!n) return done(null); details(s, ip, 1, r, done); });
         done(null);
     };
-    s.get(ip, 1, probe, function (err, r) { answered++; if (!err) v2 = r; check(); });
+    s.get(ip, 1, probe, function (err, r) { answered++; if (!err) v2 = r; else if (err !== 'timeout') v2err = true; check(); });
     s.get(ip, 0, [O.sysDescr], function (err, r) { answered++; if (!err) v1 = r; check(); });
 }
 
@@ -368,6 +378,10 @@ function scan(options, callback) {
                     active--; doneCount++;
                     if (dev) { if (dev.printer) { delete dev.printer; result.printers.push(dev); } else if (result.others.length < 200) result.others.push({ ip: dev.ip, sysName: dev.sysName, sysDescr: dev.sysDescr }); }
                     if (doneCount >= pr.list.length) {
+                        var st = s.stats, resp = [];
+                        for (var rip in st.responders) resp.push(rip);
+                        resp.sort(function (a, b) { return ipToInt(a) - ipToInt(b); });
+                        result.stats = { sent: st.sent, sendErrors: st.sendErrors, received: st.received, decodeErrors: st.decodeErrors, unmatched: st.unmatched, socketErrors: st.socketErrors, responders: resp.slice(0, 100), responderCount: resp.length };
                         s.close();
                         delete activeSessions[sid];
                         result.durationMs = Date.now() - result.started;

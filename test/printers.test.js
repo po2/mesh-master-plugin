@@ -57,6 +57,10 @@ test('scanner against fake devices (Node)', async () => {
     assert.deepStrictEqual(r.printers[2].markers, [9876, 4321]);
     const wrong = await new Promise((res) => { const x = fake.start(16171, () => S.scan({ ranges: '127.0.0.2', port: 16171, timeout: 200, community: 'krivi' }, (r) => { x.close(); res(r); })); });
     assert.strictEqual(wrong.printers.length, 0);
+    assert.strictEqual(wrong.stats.received, 0, 'wrong community: device stays silent');
+    assert.ok(wrong.stats.sent >= 2);
+    assert.strictEqual(r.stats.responderCount, 4);
+    assert.deepStrictEqual(r.stats.responders, ['127.0.0.2', '127.0.0.3', '127.0.0.4', '127.0.0.5']);
 });
 
 function env() {
@@ -124,4 +128,6 @@ test('device tab renders printers (browser code)', () => {
     assert.ok(html.includes('color:#c00">8%'));
     assert.ok(html.includes('Drum: ima'));
     assert.ok(html.includes('Drugi SNMP uređaji (1)'));
+    const none = ph.meshmaster.renderPrinters({ scanned: 254, ranges: ['10.80.11.0/24'], printers: [], others: [], stats: { sent: 508, received: 0, responderCount: 0, responders: [] } });
+    assert.ok(none.includes('Nijedna adresa nije odgovorila') && none.includes('SNMPv3'));
 });

@@ -341,8 +341,21 @@ module.exports.meshmaster = function (parent) {
         var e = pluginHandler.meshmaster.esc, h = '';
         h += '<div class="mmMuted">Skenirano ' + (d.scanned || 0) + ' adresa (' + e((d.ranges || []).join(', ')) + ')' + (d.notes && d.notes.length ? ' · ' + e(d.notes.join('; ')) : '') + '</div>';
         var ps = d.printers || [];
+        if (d.stats) h += '<div class="mmMuted">SNMP upita: ' + d.stats.sent + ', odgovora: ' + d.stats.received + (d.stats.decodeErrors ? ', neispravnih: ' + d.stats.decodeErrors : '') + (d.stats.sendErrors ? ', greške slanja: ' + d.stats.sendErrors : '') + ((d.stats.socketErrors && d.stats.socketErrors.length) ? ' · ' + e(d.stats.socketErrors.join('; ')) : '') + '</div>';
         if (ps.length == 0) {
-            h += '<p>Nije pronađen nijedan pisač. Provjerite je li SNMP uključen na pisačima i je li community ispravan.</p>';
+            h += '<p>Nije pronađen nijedan pisač.</p>';
+            var st = d.stats;
+            if (st) {
+                if (st.received == 0) {
+                    h += '<p>Nijedna adresa nije odgovorila na SNMP (poslano ' + st.sent + ' upita, primljeno 0 odgovora). Najčešći uzroci:</p><ul>'
+                        + '<li>SNMP v1/v2c nije uključen na pisaču (na novijim pisačima je ponekad uključen samo SNMPv3) &ndash; provjerite u web sučelju pisača.</li>'
+                        + '<li>Community nije <i>public</i> &ndash; pisač tada šuti; upišite pravi community.</li>'
+                        + '<li>Firewall na ovom računalu ili na mreži blokira UDP 161 (odgovori dolaze na nasumični UDP port).</li>'
+                        + '<li>Pisač je u drugom VLAN-u ili je dopušten pristup SNMP-u samo s određenih adresa.</li></ul>';
+                } else {
+                    h += '<div class="mmMuted">SNMP je odgovorilo ' + st.responderCount + ' uređaja: ' + e((st.responders || []).join(', ')) + '</div>';
+                }
+            }
         } else {
             h += '<table><tr><th>IP</th><th>Proizvođač</th><th>Model</th><th>Serijski broj</th><th>Ukupno ispisa</th><th>Toneri / potrošni</th><th>Naziv</th><th>Lokacija</th><th>MAC</th></tr>';
             for (var i = 0; i < ps.length; i++) {

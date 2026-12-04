@@ -176,7 +176,7 @@ function monitorSummary(n) {
 function printerSummary(n) {
     var d = n.data || {}, ps = d.printers || [];
     var h = '<span class="muted">' + esc((d.ranges || []).join(', ')) + ' · ' + (d.scanned || 0) + ' adresa' + (d.others && d.others.length ? ' · ' + d.others.length + ' drugih SNMP uređaja' : '') + '</span><br />';
-    if (ps.length == 0) return h + 'Nije pronađen nijedan pisač.';
+    if (ps.length == 0) return h + 'Nije pronađen nijedan pisač.' + (d.stats ? ' <span class="muted">(SNMP odgovora: ' + d.stats.received + (d.stats.responderCount ? ', uređaja: ' + esc((d.stats.responders || []).join(', ')) : '') + ')</span>' : '');
     h += '<b>' + ps.length + '</b> pisača:';
     for (var i = 0; i < ps.length; i++) {
         var p = ps[i];
