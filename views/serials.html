@@ -19,10 +19,16 @@
     mark { background: #ffe066; padding: 0; }
     a { color: #036; cursor: pointer; }
     button, input[type=button] { cursor: pointer; }
+    .tabs { display: flex; border-bottom: 2px solid #036; margin: 0 0 12px; }
+    .tabs a { padding: 7px 16px; margin-right: 3px; background: #e6e9ee; color: #036; text-decoration: none; border: 1px solid #c5cbd4; border-bottom: none; border-radius: 5px 5px 0 0; font-weight: bold; }
+    .tabs a.on { background: #036; color: #fff; border-color: #036; cursor: default; }
+    .tabs a:not(.on):hover { background: #d5dbe4; }
 </style>
 </head>
 <body>
 <h2>Serijski brojevi računala</h2>
+<!-- Tabs only for site administrators (the other tab is admin-only) -->
+<div class="tabs" id="tabs" style="display:none"><a href="pluginadmin.ashx?pin=meshmaster">Pokretanje na više računala</a><a class="on">Serijski brojevi računala</a></div>
 <div class="bar">
     <input id="q" type="search" autofocus placeholder="Serijski broj, naziv računala ili model" oninput="render()" />
     <label><input id="onlyMissing" type="checkbox" onchange="render()" /> samo bez serijskog broja</label>
@@ -35,6 +41,8 @@
 
 <script>
 "use strict";
+// Inside MeshCentral (iframe): the panel title stays "Mesh Master" while switching tabs
+function panelTitle() { try { if (window.top !== window) { var t = window.top.document.getElementById('p43title'); if (t) t.textContent = 'Mesh Master'; } } catch (ex) { } }
 var BASE = 'pluginadmin.ashx?pin=meshmaster';
 var rows = [], sortKey = 'name', sortDir = 1, shown = [];
 var COLS = [
@@ -53,6 +61,7 @@ function load() {
     fetch(BASE + '&api=serials', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (d) {
         if (d.error) { document.getElementById('out').innerHTML = '<span class="err">' + esc(d.error) + '</span>'; return; }
         rows = d.rows || [];
+        if (d.isAdmin) { document.getElementById('tabs').style.display = ''; document.querySelector('h2').style.display = 'none'; panelTitle(); }
         render();
     }).catch(function (e) { document.getElementById('out').innerHTML = '<span class="err">Greška: ' + esc(e) + '</span>'; });
 }

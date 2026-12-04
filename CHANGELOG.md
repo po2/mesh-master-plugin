@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.1
+- Stranica Mesh Master ima tabove „Pokretanje na više računala“ i „Serijski brojevi računala“ (za administratore; ostali korisnici vide samo serijske brojeve).
+
 ## 0.4.0
 - Pretraga serijskih brojeva računala: gumb „Serijski brojevi“ na popisu uređaja, za sve korisnike (svatko vidi računala na koja ima pravo Device Details). Serijski broj BIOS-a, kućišta i ploče, proizvođač, model; pretraga po dijelu broja, CSV. Podaci iz MeshCentralove baze (kartica Details), uključujući offline računala.
 

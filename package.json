@@ -1,6 +1,6 @@
 {
   "name": "meshcentral-meshmaster",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "description": "MeshCentral plugin: run scripts on remote devices and show results (monitor inventory)",
   "scripts": {

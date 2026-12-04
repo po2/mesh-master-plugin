@@ -25,10 +25,14 @@
     button, input[type=button] { cursor: pointer; }
     tr.sel { background: #fff8d0; }
     a { color: #036; cursor: pointer; }
+    .tabs { display: flex; border-bottom: 2px solid #036; margin: 0 0 12px; }
+    .tabs a { padding: 7px 16px; margin-right: 3px; background: #e6e9ee; color: #036; text-decoration: none; border: 1px solid #c5cbd4; border-bottom: none; border-radius: 5px 5px 0 0; font-weight: bold; }
+    .tabs a.on { background: #036; color: #fff; border-color: #036; cursor: default; }
+    .tabs a:not(.on):hover { background: #d5dbe4; }
 </style>
 </head>
 <body>
-<h2>Mesh Master – pokretanje na više računala <a href="pluginadmin.ashx?pin=meshmaster&amp;page=serials" style="font-size:13px;font-weight:normal;margin-left:16px">Serijski brojevi računala →</a></h2>
+<div class="tabs"><a class="on">Pokretanje na više računala</a><a href="pluginadmin.ashx?pin=meshmaster&amp;page=serials">Serijski brojevi računala</a></div>
 
 <div class="sec">
     <div class="row">
@@ -68,6 +72,9 @@
 </div>
 
 <script>
+// Inside MeshCentral (iframe): the panel title stays "Mesh Master" while switching tabs
+function panelTitle() { try { if (window.top !== window) { var t = window.top.document.getElementById('p43title'); if (t) t.textContent = 'Mesh Master'; } } catch (ex) { } }
+panelTitle();
 var BASE = 'pluginadmin.ashx?pin=meshmaster';
 var currentJob = null, currentJobData = null, pollTimer = null;
 var LABEL = { waiting: 'Čeka', running: 'Izvršava se', done: 'Gotovo', error: 'Greška', offline: 'Offline' };

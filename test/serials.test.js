@@ -43,6 +43,7 @@ test('rows: serials, placeholders, fallbacks', () => {
     const plugin = env(() => 0xFFFFFFFF);
     const res = get(plugin, { api: 'serials' }, { _id: 'user//admin', domain: '', siteadmin: 0xFFFFFFFF });
     const rows = JSON.parse(res.body).rows;
+    assert.strictEqual(JSON.parse(res.body).isAdmin, true, 'admins get the tabs');
     assert.deepStrictEqual(rows.map((r) => r.name), ['Novi', 'PC-Racunovodstvo', 'pc-skladiste', 'server1'], 'deleted group left out, sorted by name');
     const dell = rows[1];
     assert.strictEqual(dell.serial, '7XK2LM3');
@@ -72,6 +73,7 @@ test('rights: every user sees only devices with the Device Details right', () =>
     assert.deepStrictEqual(ana.map((r) => r.id).sort(), ['node//dell', 'node//new', 'node//oem']);
     const ivo = JSON.parse(get(plugin, { api: 'serials' }, { _id: 'user//ivo', domain: '', siteadmin: 0 }).body).rows;
     assert.deepStrictEqual(ivo, []);
+    assert.strictEqual(JSON.parse(get(plugin, { api: 'serials' }, { _id: 'user//ana', domain: '', siteadmin: 0 }).body).isAdmin, false);
 });
 
 test('routing: serial page open to all users, bulk page still admin only', () => {
