@@ -29,7 +29,7 @@ module.exports.meshmaster = function (parent) {
 
     // Functions sent to the browser (they are serialized with toString(), so they
     // must not use anything from this file's scope).
-    obj.exports = ['onDeviceRefreshEnd', 'taskResult', 'buildUi', 'runTask', 'runCustom', 'render', 'renderMonitors', 'renderPrinters', 'scanPrinters', 'esc', 'copyJson', 'downloadCsv'];
+    obj.exports = ['onDeviceRefreshEnd', 'taskResult', 'buildUi', 'fitHeight', 'runTask', 'runCustom', 'render', 'renderMonitors', 'renderPrinters', 'scanPrinters', 'esc', 'copyJson', 'downloadCsv'];
 
     function log(msg) { try { obj.meshServer.debug('plugins', 'meshmaster: ' + msg); } catch (ex) { } }
 
@@ -251,6 +251,28 @@ module.exports.meshmaster = function (parent) {
         document.getElementById('pluginMeshMaster').innerHTML = h;
         var res = window.meshmasterState.results[window.meshmasterState.node] || {};
         for (var k in res) { pluginHandler.meshmaster.render(res[k]); }
+        // MeshCentral's page column (#column_l) has overflow:hidden, so the tab gets its own scroll area.
+        // Its height depends on where the tab is on screen: refit when shown, resized or hovered.
+        var fit = function () { setTimeout(function () { pluginHandler.meshmaster.fitHeight(); }, 50); };
+        if (!window.meshmasterFitHooked) {
+            window.meshmasterFitHooked = true;
+            window.addEventListener('resize', fit);
+            var tabBtn = document.getElementById('MainDevPlugins');
+            if (tabBtn) tabBtn.addEventListener('click', fit);
+        }
+        document.getElementById('mmRoot').addEventListener('mouseenter', function () { pluginHandler.meshmaster.fitHeight(); });
+        fit();
+    };
+
+    obj.fitHeight = function () {
+        var r = document.getElementById('mmRoot');
+        if (r == null || r.offsetParent == null) return; // tab not visible
+        var top = r.getBoundingClientRect().top, bottom = window.innerHeight;
+        var col = document.getElementById('column_l');
+        if (col) { var cb = col.getBoundingClientRect().bottom; if ((cb > top + 150) && (cb < bottom)) bottom = cb; }
+        r.style.maxHeight = Math.max(250, Math.floor(bottom - top - 6)) + 'px';
+        r.style.overflow = 'auto';
+        r.style.boxSizing = 'border-box';
     };
 
     obj.esc = function (s) {
@@ -302,6 +324,7 @@ module.exports.meshmaster = function (parent) {
         if (msg.stdout) h += '<div><b>Izlaz:</b></div><pre>' + e(msg.stdout) + '</pre>';
         if (msg.stderr) h += '<details><summary>stderr</summary><pre>' + e(msg.stderr) + '</pre></details>';
         out.innerHTML = h;
+        mm.fitHeight();
     };
 
     obj.renderMonitors = function (d) {

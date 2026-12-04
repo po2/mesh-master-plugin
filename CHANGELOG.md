@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.6
+- Ispravak: kartica Mesh Master na stranici uređaja nije se mogla scrollati kad je rezultat viši od prozora (MeshCentralov stupac ima overflow:hidden). Kartica sada ima vlastiti scroll do dna prozora.
+
 ## 0.3.5
 - Ispravak: PowerShell UDP relay nije primao upite preko stdina na Windowsima („bez izvještaja“). Upiti sada idu preko lokalne TCP veze (127.0.0.1), a relay ih čita bez asinkronih poziva.
 - Greške PowerShella tijekom skeniranja prikazuju se u dijagnostici.
