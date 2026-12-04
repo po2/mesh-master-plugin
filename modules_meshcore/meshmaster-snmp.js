@@ -241,29 +241,38 @@ function NativeTransport(onPacket, onError) {
     self.close = function () { self.closing = true; try { self.sock.close(); } catch (ex) { } };
 }
 
-// Windows: a small PowerShell process does the UDP I/O. A Windows UDP socket reports an ICMP
-// "port unreachable" (sent by every scanned host without SNMP) as an error on the next receive
-// (WSAECONNRESET); the agent's socket stops receiving after that and the printers' replies are lost.
-// The relay turns that off (SIO_UDP_CONNRESET) and ignores receive errors.
-// Protocol on stdin:  "<ip> <port> <base64>"  /  "QUIT";  stdout: "READY", "PKT <ip> <base64>", "ERR <text>"
+// Windows: a small PowerShell process does the UDP I/O. The agent's own UDP socket does not work there
+// (it is reported as closed), and a Windows UDP socket turns ICMP "port unreachable" from scanned hosts
+// into receive errors (WSAECONNRESET); the relay turns that off (SIO_UDP_CONNRESET).
+// Requests reach the relay over a loopback TCP connection (the relay's stdin is not read reliably on Windows):
+//   stdout: "READY <tcpPort>", then "PKT <ip> <base64>", "STAT <lines> <sent> <errors> <received>", "ERR <text>"
+//   TCP in: "<ip> <port> <base64>" lines, "QUIT"
 var RELAY_PS = [
     "$ErrorActionPreference = 'Stop'",
-    // One socket per printer, connected to it (like UdpClient.Connect in a manual test): some firewalls
-    // only pass replies to a connected socket.
+    "$out = [Console]::Out",
     "$socks = @{}; $nIn = 0; $nSent = 0; $nErr = 0; $nRecv = 0",
-    "$in = New-Object System.IO.StreamReader([Console]::OpenStandardInput()); $out = [Console]::Out",
     "$ep = New-Object System.Net.IPEndPoint([System.Net.IPAddress]::Any, 0)",
-    "$t = $in.ReadLineAsync()",
-    "$out.WriteLine('READY'); $out.Flush()",
+    "function Quit($code) { foreach ($x in $socks.Values) { try { $x.Close() } catch { } }; exit $code }",
+    "$lis = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)",
+    "$lis.Start()",
+    "$out.WriteLine('READY ' + $lis.LocalEndpoint.Port); $out.Flush()",
+    "$until = [DateTime]::Now.AddSeconds(20)",
+    "while (-not $lis.Pending()) { if ([DateTime]::Now -gt $until) { exit 2 }; Start-Sleep -Milliseconds 10 }",
+    "$c = $lis.AcceptTcpClient(); $lis.Stop()",
+    "$ns = $c.GetStream(); $acc = ''; $rb = New-Object byte[] 65536",
     "while ($true) {",
     "  $busy = $false",
-    "  while ($t.IsCompleted) {",
-    "    $l = $t.Result",
-    "    if (($l -eq $null) -or ($l -eq 'QUIT')) { foreach ($x in $socks.Values) { try { $x.Close() } catch { } }; exit 0 }",
-    "    $nIn++",
-    "    $p = $l.Split(' ')",
-    "    if ($p.Length -eq 3) {",
+    "  if ($c.Available -gt 0) {",
+    "    $n = $ns.Read($rb, 0, $rb.Length); $acc += [System.Text.Encoding]::ASCII.GetString($rb, 0, $n); $busy = $true",
+    "    while (($i = $acc.IndexOf([char]10)) -ge 0) {",
+    "      $l = $acc.Substring(0, $i).Trim(); $acc = $acc.Substring($i + 1)",
+    "      if ($l -eq 'QUIT') { Quit 0 }",
+    "      $nIn++",
+    "      $p = $l.Split(' ')",
+    "      if ($p.Length -ne 3) { continue }",
     "      try {",
+    // One socket per target, connected to it (like UdpClient.Connect in a manual test): some firewalls
+    // only pass replies to a connected socket.
     "        $key = $p[0] + ':' + $p[1]; $x = $socks[$key]",
     "        if ($x -eq $null) {",
     "          $x = New-Object System.Net.Sockets.UdpClient",
@@ -273,8 +282,7 @@ var RELAY_PS = [
     "        $b = [Convert]::FromBase64String($p[2]); [void]$x.Send($b, $b.Length); $nSent++",
     "      } catch { $nErr++; $out.WriteLine('ERR ' + $p[0] + ': ' + $_.Exception.Message) }",
     "    }",
-    "    $t = $in.ReadLineAsync(); $busy = $true",
-    "  }",
+    "  } elseif ($c.Client.Poll(0, [System.Net.Sockets.SelectMode]::SelectRead) -and ($c.Available -eq 0)) { Quit 0 }",
     "  foreach ($x in @($socks.Values)) {",
     "    while ($x.Available -gt 0) {",
     "      try { $r = $x.Receive([ref]$ep); $nRecv++; $out.WriteLine('PKT ' + $ep.Address.ToString() + ' ' + [Convert]::ToBase64String($r)) } catch { break }",
@@ -307,14 +315,22 @@ function RelayTransport(cmd, onPacket, onError) {
         self.tempFile = cmd[2];
         try { self.child = require('child_process').execFile(cmd[0], cmd[1], {}); }
         catch (ex) { return finish('ne mogu pokrenuti PowerShell: ' + ex); }
-        self.child.stderr.on('data', function (c) { if (!self.ready) self.stderr = ((self.stderr || '') + c.toString()).substring(0, 300); });
+        var connect = function (port) {
+            if (!(port > 0)) return finish('relay nije javio TCP port');
+            try {
+                self.conn = require('net').createConnection({ port: port, host: '127.0.0.1' }, function () { finish(null); });
+                self.conn.on('error', function (e) { if (!called) finish('TCP veza s relayem: ' + e); else onError('TCP veza s relayem: ' + e); });
+            } catch (ex) { finish('TCP veza s relayem: ' + ex); }
+        };
+        // PowerShell errors: part of the start failure message, or reported in the diagnostics once running
+        self.child.stderr.on('data', function (c) { if (!self.ready) self.stderr = ((self.stderr || '') + c.toString()).substring(0, 300); else onError('PowerShell: ' + c.toString().substring(0, 300)); });
         self.child.stdout.on('data', function (c) {
             self.buf += c.toString();
             var nl;
             while ((nl = self.buf.indexOf('\n')) >= 0) {
                 var line = self.buf.substring(0, nl).replace(/\r$/, '');
                 self.buf = self.buf.substring(nl + 1);
-                if (line === 'READY') { finish(null); continue; }
+                if (line.indexOf('READY') === 0) { connect(parseInt(line.substring(6), 10)); continue; }
                 if (line.indexOf('PKT ') === 0) { var sp = line.indexOf(' ', 4); if (sp > 0) onPacket(b64dec(line.substring(sp + 1)), line.substring(4, sp)); continue; }
                 if (line.indexOf('STAT ') === 0) { var n = line.substring(5).split(' '); self.relayStats = { lines: +n[0], sent: +n[1], errors: +n[2], received: +n[3] }; continue; }
                 if (line.indexOf('ERR ') === 0) onError(line.substring(4));
@@ -329,14 +345,14 @@ function RelayTransport(cmd, onPacket, onError) {
         // No READY within 15 s: give up (the session falls back to the native socket)
         self.startTimer = setTimeout(function () { self.startTimerFired = true; finish('PowerShell se nije pokrenuo na vrijeme'); }, 15000);
     };
-    self.send = function (bytes, port, ip) { self.child.stdin.write(ip + ' ' + port + ' ' + b64enc(bytes) + '\n'); };
+    self.send = function (bytes, port, ip) { self.conn.write(ip + ' ' + port + ' ' + b64enc(bytes) + '\n'); };
     self.close = function () {
         if (self.closed) return;
         self.closed = true;
         if (self.startTimer && !self.startTimerFired) { try { clearTimeout(self.startTimer); } catch (ex) { } }
         if (!self.child || self.exited) removeFile(self.tempFile);
         if (self.child && !self.exited) {
-            try { self.child.stdin.write('QUIT\n'); } catch (ex) { }
+            if (self.conn) { try { self.conn.write('QUIT\n'); } catch (ex) { } try { self.conn.end(); } catch (ex) { } }
             // Kept in closingRelays until the timer fires (MeshAgent GCs unreferenced timers)
             var child = self.child, key = ++relayCounter;
             var tf = self.tempFile;

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.5
+- Ispravak: PowerShell UDP relay nije primao upite preko stdina na Windowsima („bez izvještaja“). Upiti sada idu preko lokalne TCP veze (127.0.0.1), a relay ih čita bez asinkronih poziva.
+- Greške PowerShella tijekom skeniranja prikazuju se u dijagnostici.
+
 ## 0.3.4
 - Ispravak: PowerShell UDP relay se nije pokretao („-EncodedCommand is not properly encoded“) jer agent skraćuje predug naredbeni redak. Skripta se sada zapisuje u privremenu .ps1 datoteku i pokreće s -File (kao ostale skripte), a datoteka se nakon skeniranja briše.
 - Socket agenta (rezervni način) veže se izričito na IPv4 (0.0.0.0) i javlja ako se zatvori.

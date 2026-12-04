@@ -70,7 +70,7 @@ test('base64 + relay script', () => {
         assert.deepStrictEqual(S.b64dec(Buffer.from(bytes).toString('base64')), bytes);
     }
     assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(S.RELAY_PS), 'relay script is plain ASCII (written to a .ps1 without BOM)');
-    assert.ok(S.RELAY_PS.includes('-1744830452') && S.RELAY_PS.includes('.Connect('), 'connected sockets, SIO_UDP_CONNRESET off');
+    assert.ok(S.RELAY_PS.includes('-1744830452') && S.RELAY_PS.includes('.Connect(') && S.RELAY_PS.includes('TcpListener') && !/ReadLine|Console]::In|OpenStandardInput/.test(S.RELAY_PS), 'connected UDP sockets, SIO_UDP_CONNRESET off, input over TCP not stdin');
 });
 
 test('scanner through the UDP relay process (Windows path)', async () => {
