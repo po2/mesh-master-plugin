@@ -259,19 +259,35 @@ module.exports.meshmaster = function (parent) {
     // numbers), other users the serial number search (the only part they can use).
     obj.openMain = function () {
         var isAdmin = (typeof userinfo != 'undefined') && (userinfo.siteadmin == 0xFFFFFFFF);
-        var url = '/pluginadmin.ashx?pin=meshmaster' + (isAdmin ? '' : '&page=serials');
+        var tab = null;
+        try { tab = window.sessionStorage.getItem('meshmasterTab'); } catch (ex) { }
+        // Admins land on the tab they used last (the pages store it), other users on the serial numbers
+        var url = '/pluginadmin.ashx?pin=meshmaster' + ((isAdmin && (tab != 'serials')) ? '' : '&page=serials');
         var frame = document.getElementById('p43iframe');
         if ((frame == null) || (typeof go != 'function')) { window.open(url); return; }
         window.meshmasterPanel = true;
         document.getElementById('p43title').innerHTML = isAdmin ? 'Mesh Master' : 'Serijski brojevi računala';
         frame.src = url;
         go(43);
+        // go() does not report the page change when panel 43 is already shown (e.g. after a reload)
+        pluginHandler.meshmaster.goPageEnd(43);
     };
 
     // After every page change: opened from the left menu, panel 43 is "Mesh Master" (own menu item
     // highlighted, no "My Server Plugins" title, server sub-menu or back button); otherwise MeshCentral's own.
     obj.goPageEnd = function (x) {
         var item = document.getElementById('LeftMenuMeshMaster');
+        var frame = document.getElementById('p43iframe');
+        var src = (frame && frame.getAttribute('src')) || '';
+        var store = null;
+        try { store = window.sessionStorage; } catch (ex) { }
+        // Page reload: MeshCentral keeps ?viewmode=43 in the URL and shows panel 43 with an empty iframe.
+        // If Mesh Master was open in this browser tab, open it again the same way.
+        if ((x == 43) && (src == '') && store) {
+            var mode = store.getItem('meshmasterMode');
+            if (mode == 'menu') { setTimeout(function () { pluginHandler.meshmaster.openMain(); }, 0); return; }
+            if ((mode == 'list') && (typeof goPlugin == 'function')) { setTimeout(function () { goPlugin('meshmaster', 'Mesh Master'); }, 0); return; }
+        }
         if (x != 43) window.meshmasterPanel = false;
         var ours = (x == 43) && (window.meshmasterPanel === true);
         var h1 = document.querySelector('#p43 h1');
@@ -286,6 +302,12 @@ module.exports.meshmaster = function (parent) {
             if (sub) sub.style.display = 'none';
             var others = document.querySelectorAll('#page_leftbar .lbbuttonsel, #page_leftbar .lbbuttonsel2');
             for (var i = 0; i < others.length; i++) { others[i].classList.remove('lbbuttonsel'); others[i].classList.remove('lbbuttonsel2'); }
+        }
+        if (store) {
+            try {
+                if ((x == 43) && (src.indexOf('pin=meshmaster') >= 0)) store.setItem('meshmasterMode', ours ? 'menu' : 'list');
+                else if (x == 43) store.removeItem('meshmasterMode'); // another plugin's page
+            } catch (ex) { }
         }
         if (item) {
             item.classList.remove('lbbuttonsel'); item.classList.remove('lbbuttonsel2'); item.classList.remove('active');

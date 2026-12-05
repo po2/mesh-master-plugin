@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.2
+- Ispravak: osvježavanje stranice (F5) dok je Mesh Master otvoren ostavljalo je praznu stranicu „My Server Plugins -“. Mesh Master se sada ponovno otvori na istom tabu i na isti način (iz bočnog izbornika ili s popisa pluginova).
+
 ## 0.5.1
 - Ikona u bočnom izborniku odvojena je razmakom umjesto crtom.
 

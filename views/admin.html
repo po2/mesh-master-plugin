@@ -75,6 +75,8 @@
 // Inside MeshCentral (iframe): the panel title stays "Mesh Master" while switching tabs
 function panelTitle() { try { if (window.top !== window) { var t = window.top.document.getElementById('p43title'); if (t) t.textContent = 'Mesh Master'; } } catch (ex) { } }
 panelTitle();
+// Remembered for the left menu item and for page reloads (sessionStorage is shared with MeshCentral's page)
+try { window.sessionStorage.setItem('meshmasterTab', 'bulk'); } catch (ex) { }
 var BASE = 'pluginadmin.ashx?pin=meshmaster';
 var currentJob = null, currentJobData = null, pollTimer = null;
 var LABEL = { waiting: 'Čeka', running: 'Izvršava se', done: 'Gotovo', error: 'Greška', offline: 'Offline' };

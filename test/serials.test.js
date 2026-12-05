@@ -97,6 +97,7 @@ function fakeDom(modern) {
         Object.defineProperty(e, 'id', { get: () => e._id, set: (v) => { e._id = v; els[v] = e; } });
         e.appendChild = (c) => { e.children.push(c); };
         e.setAttribute = (k, v) => { e['attr_' + k] = v; };
+        e.getAttribute = (k) => (k === 'src') ? (e.src || null) : (e['attr_' + k] || null);
         return e;
     };
     const nav = mk('nav'), bar = mk('div'), server = mk('a'), h1 = mk('h1'), back = mk('div'), sub = mk('span'), frame = mk('iframe'), title = mk('span');
@@ -152,6 +153,25 @@ test('browser: left menu item + Mesh Master panel', () => {
     assert.strictEqual(d.h1.firstChild.nodeValue, 'My Server Plugins - ');
     assert.strictEqual(d.back.style.display, '');
     assert.ok(!item.classList.contains('lbbuttonsel'));
+
+    // page reload with ?viewmode=43: MeshCentral shows panel 43 with an empty iframe -> reopened
+    const store = {};
+    const session = { getItem: (k) => (k in store) ? store[k] : null, setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
+    const d4 = fakeDom(true), pages4 = [], timers = [];
+    const ctx4 = load(d4, { sessionStorage: session, setTimeout: (f) => timers.push(f), userinfo: { siteadmin: 0xFFFFFFFF }, go: (x) => { pages4.push(x); vm.runInContext('pluginHandler.meshmaster.goPageEnd(' + x + ')', ctx4); } });
+    vm.runInContext('pluginHandler.meshmaster.onWebUIStartupEnd(); pluginHandler.meshmaster.openMain();', ctx4);
+    assert.strictEqual(store.meshmasterMode, 'menu');
+    store.meshmasterTab = 'serials';                        // set by the serials page
+    d4.frame.src = '';                                      // reload: new page, empty iframe
+    vm.runInContext('window.meshmasterPanel = false; pluginHandler.meshmaster.goPageEnd(43);', ctx4);
+    assert.strictEqual(timers.length, 1);
+    timers.shift()();
+    assert.strictEqual(d4.frame.src, '/pluginadmin.ashx?pin=meshmaster&page=serials', 'same tab again');
+    assert.strictEqual(d4.h1.firstChild.nodeValue, '');
+    // another plugin's page in panel 43 forgets Mesh Master
+    d4.frame.src = '/pluginadmin.ashx?pin=scripttask';
+    vm.runInContext('pluginHandler.meshmaster.goPageEnd(42); pluginHandler.meshmaster.goPageEnd(43);', ctx4);
+    assert.strictEqual(store.meshmasterMode, undefined);
 
     // other users: serial number search
     const d2 = fakeDom(true);

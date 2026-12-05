@@ -47,6 +47,8 @@
 // Inside MeshCentral (iframe): the panel title stays "Mesh Master" while switching tabs
 function panelTitle() { try { if (window.top !== window) { var t = window.top.document.getElementById('p43title'); if (t) t.textContent = 'Mesh Master'; } } catch (ex) { } }
 if (document.body.className === 'admin') panelTitle();
+// Remembered for the left menu item and for page reloads (sessionStorage is shared with MeshCentral's page)
+try { window.sessionStorage.setItem('meshmasterTab', 'serials'); } catch (ex) { }
 var BASE = 'pluginadmin.ashx?pin=meshmaster';
 var rows = [], sortKey = 'name', sortDir = 1, shown = [];
 var COLS = [
