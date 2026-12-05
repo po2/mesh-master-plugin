@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.3
+- Ispravak: nakon osvježavanja stranice (F5) Mesh Master otvoren iz bočnog izbornika i dalje je ponekad ostajao na praznoj stranici „My Server Plugins“. Plugin sada nakon učitavanja stranice još nekoliko sekundi sam provjerava je li prikazana prazna stranica pluginova i ponovno otvara Mesh Master, neovisno o tome javi li mu MeshCentral promjenu stranice.
+- Otvaranje Mesh Mastera više ne pada ako podaci o korisniku još nisu učitani.
+
 ## 0.5.2
 - Ispravak: osvježavanje stranice (F5) dok je Mesh Master otvoren ostavljalo je praznu stranicu „My Server Plugins -“. Mesh Master se sada ponovno otvori na istom tabu i na isti način (iz bočnog izbornika ili s popisa pluginova).
 

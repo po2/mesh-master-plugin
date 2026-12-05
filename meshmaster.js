@@ -29,7 +29,7 @@ module.exports.meshmaster = function (parent) {
 
     // Functions sent to the browser (they are serialized with toString(), so they
     // must not use anything from this file's scope).
-    obj.exports = ['onWebUIStartupEnd', 'openMain', 'goPageEnd', 'onDeviceRefreshEnd', 'taskResult', 'buildUi', 'fitHeight', 'runTask', 'runCustom', 'render', 'renderMonitors', 'renderPrinters', 'scanPrinters', 'esc', 'copyJson', 'downloadCsv'];
+    obj.exports = ['onWebUIStartupEnd', 'openMain', 'restore', 'goPageEnd', 'onDeviceRefreshEnd', 'taskResult', 'buildUi', 'fitHeight', 'runTask', 'runCustom', 'render', 'renderMonitors', 'renderPrinters', 'scanPrinters', 'esc', 'copyJson', 'downloadCsv'];
 
     function log(msg) { try { obj.meshServer.debug('plugins', 'meshmaster: ' + msg); } catch (ex) { } }
 
@@ -253,12 +253,33 @@ module.exports.meshmaster = function (parent) {
         item.tabIndex = 0;
         item.onclick = function (e) { if (e) e.preventDefault(); pluginHandler.meshmaster.openMain(); return false; };
         item.onkeypress = function (e) { if (e.key == 'Enter') pluginHandler.meshmaster.openMain(); };
+        // Page reload while Mesh Master was open: besides goPageEnd, watch for the empty plugin panel
+        // for a while, in case MeshCentral shows it without reporting the page change to the plugin.
+        var tries = 0;
+        var timer = setInterval(function () {
+            tries++;
+            var view = (typeof xxcurrentView != 'undefined') ? xxcurrentView : -1;
+            if (pluginHandler.meshmaster.restore() || (tries > 60) || ((view != -1) && (view != 43))) clearInterval(timer);
+        }, 500);
+    };
+
+    // Panel 43 shown with an empty iframe (MeshCentral keeps ?viewmode=43 in the URL, so a reload shows
+    // it empty): if Mesh Master was open in this browser tab, open it again the same way. True if done.
+    obj.restore = function () {
+        var frame = document.getElementById('p43iframe');
+        if ((frame == null) || ((frame.getAttribute('src') || '') != '')) return false;
+        if ((typeof xxcurrentView != 'undefined') && (xxcurrentView != 43)) return false;
+        var mode = null;
+        try { mode = window.sessionStorage.getItem('meshmasterMode'); } catch (ex) { }
+        if (mode == 'menu') { pluginHandler.meshmaster.openMain(); return true; }
+        if ((mode == 'list') && (typeof goPlugin == 'function')) { goPlugin('meshmaster', 'Mesh Master'); return true; }
+        return false;
     };
 
     // Opens Mesh Master in MeshCentral's plugin panel (43): admins get the tabs (bulk run + serial
     // numbers), other users the serial number search (the only part they can use).
     obj.openMain = function () {
-        var isAdmin = (typeof userinfo != 'undefined') && (userinfo.siteadmin == 0xFFFFFFFF);
+        var isAdmin = (typeof userinfo != 'undefined') && (userinfo != null) && (userinfo.siteadmin == 0xFFFFFFFF);
         var tab = null;
         try { tab = window.sessionStorage.getItem('meshmasterTab'); } catch (ex) { }
         // Admins land on the tab they used last (the pages store it), other users on the serial numbers
@@ -285,8 +306,7 @@ module.exports.meshmaster = function (parent) {
         // If Mesh Master was open in this browser tab, open it again the same way.
         if ((x == 43) && (src == '') && store) {
             var mode = store.getItem('meshmasterMode');
-            if (mode == 'menu') { setTimeout(function () { pluginHandler.meshmaster.openMain(); }, 0); return; }
-            if ((mode == 'list') && (typeof goPlugin == 'function')) { setTimeout(function () { goPlugin('meshmaster', 'Mesh Master'); }, 0); return; }
+            if ((mode == 'menu') || (mode == 'list')) { setTimeout(function () { pluginHandler.meshmaster.restore(); }, 0); return; }
         }
         if (x != 43) window.meshmasterPanel = false;
         var ours = (x == 43) && (window.meshmasterPanel === true);
@@ -325,7 +345,7 @@ module.exports.meshmaster = function (parent) {
     };
 
     obj.buildUi = function () {
-        var isAdmin = (typeof userinfo != 'undefined') && (userinfo.siteadmin == 0xFFFFFFFF);
+        var isAdmin = (typeof userinfo != 'undefined') && (userinfo != null) && (userinfo.siteadmin == 0xFFFFFFFF);
         var h = '<div id="mmRoot" style="padding:8px;font-size:13px">';
         h += '<style>'
             + '#mmRoot table{border-collapse:collapse;width:100%;margin:6px 0 14px}'

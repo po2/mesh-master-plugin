@@ -119,7 +119,7 @@ test('browser: left menu item + Mesh Master panel', () => {
     for (const f of ['onWebUIStartupEnd', 'openMain', 'goPageEnd']) assert.ok(plugin.exports.includes(f), f);
     assert.ok(!plugin.exports.includes('openSerials'), 'toolbar button removed');
     const load = (dom, extra) => {
-        const ctx = vm.createContext(Object.assign({ document: dom.document, window: {} }, extra || {}));
+        const ctx = vm.createContext(Object.assign({ document: dom.document, window: {}, setInterval: () => 1, clearInterval: () => { } }, extra || {}));
         ctx.window = ctx;
         let src = 'var pluginHandler = { meshmaster: {} };\n';
         for (const f of plugin.exports) src += 'pluginHandler.meshmaster.' + f + ' = ' + plugin[f].toString() + ';\n';
@@ -172,6 +172,27 @@ test('browser: left menu item + Mesh Master panel', () => {
     d4.frame.src = '/pluginadmin.ashx?pin=scripttask';
     vm.runInContext('pluginHandler.meshmaster.goPageEnd(42); pluginHandler.meshmaster.goPageEnd(43);', ctx4);
     assert.strictEqual(store.meshmasterMode, undefined);
+
+    // reload without the page-change hook reaching the plugin: the watch started at startup reopens it
+    const store5 = { meshmasterMode: 'menu' }, ticks = [];
+    const session5 = { getItem: (k) => (k in store5) ? store5[k] : null, setItem: (k, v) => { store5[k] = String(v); }, removeItem: (k) => { delete store5[k]; } };
+    const d5 = fakeDom(true);
+    let stopped = false;
+    const ctx5 = load(d5, { sessionStorage: session5, userinfo: null, xxcurrentView: -1, setInterval: (f) => { ticks.push(f); return 7; }, clearInterval: (id) => { stopped = (id === 7); }, go: (x) => { vm.runInContext('xxcurrentView = ' + x, ctx5); } });
+    vm.runInContext('pluginHandler.meshmaster.onWebUIStartupEnd();', ctx5);
+    assert.strictEqual(ticks.length, 1);
+    ticks[0]();                                              // still loading: nothing yet
+    assert.ok(!d5.frame.src && !stopped);
+    vm.runInContext('xxcurrentView = 43;', ctx5);            // MeshCentral shows the empty panel 43
+    vm.runInContext('userinfo = { siteadmin: 0xFFFFFFFF };', ctx5);
+    ticks[0]();
+    assert.strictEqual(d5.frame.src, '/pluginadmin.ashx?pin=meshmaster');
+    assert.ok(stopped, 'watch stops once reopened');
+    // userinfo not loaded yet does not break opening (serial number page)
+    const d6 = fakeDom(true);
+    const ctx6 = load(d6, { userinfo: null, go: () => { } });
+    vm.runInContext('pluginHandler.meshmaster.openMain();', ctx6);
+    assert.strictEqual(d6.frame.src, '/pluginadmin.ashx?pin=meshmaster&page=serials');
 
     // other users: serial number search
     const d2 = fakeDom(true);
