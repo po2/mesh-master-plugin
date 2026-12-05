@@ -1,7 +1,7 @@
 {
   "name": "Mesh Master",
   "shortName": "meshmaster",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "author": "po2",
   "description": "Pokreće skripte na udaljenim računalima i prikazuje rezultate u MeshCentral sučelju.",
   "hasAdminPanel": true,
