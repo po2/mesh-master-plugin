@@ -29,7 +29,7 @@ module.exports.meshmaster = function (parent) {
 
     // Functions sent to the browser (they are serialized with toString(), so they
     // must not use anything from this file's scope).
-    obj.exports = ['onWebUIStartupEnd', 'openSerials', 'onDeviceRefreshEnd', 'taskResult', 'buildUi', 'fitHeight', 'runTask', 'runCustom', 'render', 'renderMonitors', 'renderPrinters', 'scanPrinters', 'esc', 'copyJson', 'downloadCsv'];
+    obj.exports = ['onWebUIStartupEnd', 'openMain', 'goPageEnd', 'onDeviceRefreshEnd', 'taskResult', 'buildUi', 'fitHeight', 'runTask', 'runCustom', 'render', 'renderMonitors', 'renderPrinters', 'scanPrinters', 'esc', 'copyJson', 'downloadCsv'];
 
     function log(msg) { try { obj.meshServer.debug('plugins', 'meshmaster: ' + msg); } catch (ex) { } }
 
@@ -223,21 +223,69 @@ module.exports.meshmaster = function (parent) {
     // ------------------------------------------------------------------ browser
     // Everything below runs in the MeshCentral web UI (default.handlebars).
 
-    // "Serijski brojevi" button in the My Devices toolbar (for every user)
+    // "Mesh Master" item in MeshCentral's left menu (for every user). Both web UIs have #page_leftbar:
+    // the newer one (default3) a <nav> of Font Awesome links, the classic one 74px image tiles.
     obj.onWebUIStartupEnd = function () {
-        if (document.getElementById('mmSerialsButton') != null) return;
-        var anchor = document.getElementById('GroupActionButton');
-        if (anchor == null) return;
-        anchor.insertAdjacentHTML('afterend', '&nbsp;<input type="button" id="mmSerialsButton" value="Serijski brojevi" title="Mesh Master: pretraga serijskih brojeva računala" onclick="pluginHandler.meshmaster.openSerials()" />');
+        var bar = document.getElementById('page_leftbar');
+        if ((bar == null) || (document.getElementById('LeftMenuMeshMaster') != null)) return;
+        var nav = bar.querySelector('nav');
+        var item;
+        if (nav != null) {
+            item = document.createElement('a');
+            item.className = 'nav-link text-center text-white';
+            item.href = '#';
+            item.innerHTML = '<i class="fa-solid fa-toolbox me-2"></i>';
+            nav.appendChild(item);
+        } else {
+            // Classic UI: no Font Awesome there, so the same icon as inline SVG on the white tile
+            item = document.createElement('div');
+            item.className = 'lbbutton';
+            item.innerHTML = '<div class="lbtg" style="display:flex;align-items:center;justify-content:center"><svg viewBox="0 0 512 512" width="40" height="40" fill="#1b4b9a"><path d="M176 88l0 40 160 0 0-40c0-4.4-3.6-8-8-8L184 80c-4.4 0-8 3.6-8 8zm-48 40l0-40c0-30.9 25.1-56 56-56l144 0c30.9 0 56 25.1 56 56l0 40 28.1 0c12.7 0 24.9 5.1 33.9 14.1l51.9 51.9c9 9 14.1 21.2 14.1 33.9l0 92.1-128 0 0-32c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 32-128 0 0-32c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 32L0 320l0-92.1c0-12.7 5.1-24.9 14.1-33.9l51.9-51.9c9-9 21.2-14.1 33.9-14.1l28.1 0zM0 416l0-64 128 0c0 17.7 14.3 32 32 32s32-14.3 32-32l128 0c0 17.7 14.3 32 32 32s32-14.3 32-32l128 0 0 64c0 35.3-28.7 64-64 64L64 480c-35.3 0-64-28.7-64-64z"/></svg></div>';
+            bar.appendChild(item);
+        }
+        item.id = 'LeftMenuMeshMaster';
+        item.title = 'Mesh Master';
+        item.tabIndex = 0;
+        item.onclick = function (e) { if (e) e.preventDefault(); pluginHandler.meshmaster.openMain(); return false; };
+        item.onkeypress = function (e) { if (e.key == 'Enter') pluginHandler.meshmaster.openMain(); };
     };
 
-    obj.openSerials = function () {
-        var url = '/pluginadmin.ashx?pin=meshmaster&page=serials';
+    // Opens Mesh Master in MeshCentral's plugin panel (43): admins get the tabs (bulk run + serial
+    // numbers), other users the serial number search (the only part they can use).
+    obj.openMain = function () {
+        var isAdmin = (typeof userinfo != 'undefined') && (userinfo.siteadmin == 0xFFFFFFFF);
+        var url = '/pluginadmin.ashx?pin=meshmaster' + (isAdmin ? '' : '&page=serials');
         var frame = document.getElementById('p43iframe');
         if ((frame == null) || (typeof go != 'function')) { window.open(url); return; }
-        document.getElementById('p43title').innerHTML = 'Serijski brojevi računala';
+        window.meshmasterPanel = true;
+        document.getElementById('p43title').innerHTML = isAdmin ? 'Mesh Master' : 'Serijski brojevi računala';
         frame.src = url;
         go(43);
+    };
+
+    // After every page change: opened from the left menu, panel 43 is "Mesh Master" (own menu item
+    // highlighted, no "My Server Plugins" title, server sub-menu or back button); otherwise MeshCentral's own.
+    obj.goPageEnd = function (x) {
+        var item = document.getElementById('LeftMenuMeshMaster');
+        if (x != 43) window.meshmasterPanel = false;
+        var ours = (x == 43) && (window.meshmasterPanel === true);
+        var h1 = document.querySelector('#p43 h1');
+        if (h1 && h1.firstChild && (h1.firstChild.nodeType == 3)) {
+            if (window.meshmasterH1 == null) window.meshmasterH1 = h1.firstChild.nodeValue;
+            h1.firstChild.nodeValue = ours ? '' : window.meshmasterH1;
+        }
+        var back = document.getElementById('p43BackButton');
+        if (back) back.style.display = ours ? 'none' : '';
+        if (ours) {
+            var sub = document.getElementById('ServerSubMenuSpan');
+            if (sub) sub.style.display = 'none';
+            var others = document.querySelectorAll('#page_leftbar .lbbuttonsel, #page_leftbar .lbbuttonsel2');
+            for (var i = 0; i < others.length; i++) { others[i].classList.remove('lbbuttonsel'); others[i].classList.remove('lbbuttonsel2'); }
+        }
+        if (item) {
+            item.classList.remove('lbbuttonsel'); item.classList.remove('lbbuttonsel2'); item.classList.remove('active');
+            if (ours) { item.classList.add('lbbuttonsel'); item.classList.add('active'); }
+        }
     };
 
     obj.onDeviceRefreshEnd = function (nodeid) {

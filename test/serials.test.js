@@ -87,17 +87,84 @@ test('routing: serial page open to all users, bulk page still admin only', () =>
     assert.strictEqual(get(plugin, { api: 'jobs' }, user).code, 401);
 });
 
-test('browser: toolbar button + search page logic', () => {
-    const plugin = require('../meshmaster.js').meshmaster({ parent: { debug() { } } });
-    assert.ok(plugin.exports.includes('onWebUIStartupEnd') && plugin.exports.includes('openSerials'));
-    // toolbar button added once, after "Group Action"
-    let inserted = 0;
-    const anchor = { insertAdjacentHTML: (where, html) => { assert.strictEqual(where, 'afterend'); assert.ok(html.includes('mmSerialsButton')); inserted++; } };
-    const doc = { getElementById: (id) => (id === 'GroupActionButton') ? anchor : (id === 'mmSerialsButton' && inserted ? {} : null) };
-    const ctx = vm.createContext({ document: doc });
-    vm.runInContext('var f = ' + plugin.onWebUIStartupEnd.toString() + '; f(); f();', ctx);
-    assert.strictEqual(inserted, 1);
+// Minimal DOM for the left menu code
+function fakeDom(modern) {
+    const els = {};
+    const mk = (tag) => {
+        const cls = new Set();
+        const e = { tagName: tag, children: [], style: {}, innerHTML: '', classList: { add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c) } };
+        Object.defineProperty(e, 'className', { get: () => [...cls].join(' '), set: (v) => { cls.clear(); v.split(' ').filter(Boolean).forEach((c) => cls.add(c)); } });
+        Object.defineProperty(e, 'id', { get: () => e._id, set: (v) => { e._id = v; els[v] = e; } });
+        e.appendChild = (c) => { e.children.push(c); };
+        return e;
+    };
+    const nav = mk('nav'), bar = mk('div'), server = mk('a'), h1 = mk('h1'), back = mk('div'), sub = mk('span'), frame = mk('iframe'), title = mk('span');
+    bar.querySelector = (q) => (q === 'nav' && modern) ? nav : null;
+    server.className = 'nav-link lbbuttonsel';
+    h1.firstChild = { nodeType: 3, nodeValue: 'My Server Plugins - ' };
+    Object.assign(els, { page_leftbar: bar, LeftMenuMyServer: server, p43BackButton: back, ServerSubMenuSpan: sub, p43iframe: frame, p43title: title });
+    const document = {
+        getElementById: (id) => els[id] || null,
+        createElement: mk,
+        querySelector: (q) => (q === '#p43 h1') ? h1 : null,
+        querySelectorAll: () => [server].filter((x) => x.classList.contains('lbbuttonsel') || x.classList.contains('lbbuttonsel2'))
+    };
+    return { document, els, nav, bar, server, h1, back, sub, frame, title };
+}
 
+test('browser: left menu item + Mesh Master panel', () => {
+    const plugin = require('../meshmaster.js').meshmaster({ parent: { debug() { } } });
+    for (const f of ['onWebUIStartupEnd', 'openMain', 'goPageEnd']) assert.ok(plugin.exports.includes(f), f);
+    assert.ok(!plugin.exports.includes('openSerials'), 'toolbar button removed');
+    const load = (dom, extra) => {
+        const ctx = vm.createContext(Object.assign({ document: dom.document, window: {} }, extra || {}));
+        ctx.window = ctx;
+        let src = 'var pluginHandler = { meshmaster: {} };\n';
+        for (const f of plugin.exports) src += 'pluginHandler.meshmaster.' + f + ' = ' + plugin[f].toString() + ';\n';
+        vm.runInContext(src, ctx);
+        return ctx;
+    };
+
+    // newer UI: Font Awesome link in the <nav>, added once
+    const d = fakeDom(true), pages = [];
+    const ctx = load(d, { userinfo: { siteadmin: 0xFFFFFFFF }, go: (x) => { pages.push(x); vm.runInContext('pluginHandler.meshmaster.goPageEnd(' + x + ')', ctx); } });
+    vm.runInContext('pluginHandler.meshmaster.onWebUIStartupEnd(); pluginHandler.meshmaster.onWebUIStartupEnd();', ctx);
+    assert.strictEqual(d.nav.children.length, 1);
+    const item = d.nav.children[0];
+    assert.strictEqual(item.id, 'LeftMenuMeshMaster');
+    assert.ok(/fa-solid fa-[a-z-]+/.test(item.innerHTML));
+
+    // click: admin -> tabs page, panel without "My Server Plugins" / back button / server sub-menu
+    item.onclick();
+    assert.deepStrictEqual(pages, [43]);
+    assert.strictEqual(d.frame.src, '/pluginadmin.ashx?pin=meshmaster');
+    assert.strictEqual(d.title.innerHTML, 'Mesh Master');
+    assert.strictEqual(d.h1.firstChild.nodeValue, '');
+    assert.strictEqual(d.back.style.display, 'none');
+    assert.strictEqual(d.sub.style.display, 'none');
+    assert.ok(item.classList.contains('lbbuttonsel') && !d.server.classList.contains('lbbuttonsel'), 'own item highlighted, not My Server');
+
+    // elsewhere, then the plugin list's link (goPlugin -> page 43): MeshCentral's own panel again
+    vm.runInContext('pluginHandler.meshmaster.goPageEnd(42); pluginHandler.meshmaster.goPageEnd(43);', ctx);
+    assert.strictEqual(d.h1.firstChild.nodeValue, 'My Server Plugins - ');
+    assert.strictEqual(d.back.style.display, '');
+    assert.ok(!item.classList.contains('lbbuttonsel'));
+
+    // other users: serial number search
+    const d2 = fakeDom(true);
+    const ctx2 = load(d2, { userinfo: { siteadmin: 0 }, go: () => { } });
+    vm.runInContext('pluginHandler.meshmaster.onWebUIStartupEnd(); pluginHandler.meshmaster.openMain();', ctx2);
+    assert.strictEqual(d2.frame.src, '/pluginadmin.ashx?pin=meshmaster&page=serials');
+
+    // classic UI: SVG tile appended to the bar
+    const d3 = fakeDom(false);
+    vm.runInContext('pluginHandler.meshmaster.onWebUIStartupEnd();', load(d3, { userinfo: {}, go: () => { } }));
+    assert.strictEqual(d3.bar.children.length, 1);
+    assert.strictEqual(d3.bar.children[0].className, 'lbbutton');
+    assert.ok(d3.bar.children[0].innerHTML.includes('<svg viewBox="0 0 '));
+});
+
+test('browser: serial number search page logic', () => {
     // search + highlight in views/serials.html: matching ignores spaces/dashes
     const html = fs.readFileSync(path.join(__dirname, '..', 'views', 'serials.html'), 'utf8');
     const script = /<script>([\s\S]*)<\/script>/.exec(html)[1].replace(/\nload\(\);\s*$/, '\n');
