@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+- Ikona Mesh Master na dnu bočnog izbornika MeshCentrala (odvojena crtom), za sve korisnike, u novijem i klasičnom sučelju. Administratori dobiju stranicu s tabovima, ostali korisnici pretragu serijskih brojeva.
+- Uklonjen gumb „Serijski brojevi“ s popisa uređaja.
+
 ## 0.4.3
 - Novi opis plugina: „Pokreće skripte na udaljenim računalima i prikazuje rezultate u MeshCentral sučelju.“
 

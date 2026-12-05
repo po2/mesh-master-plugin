@@ -14,7 +14,7 @@ Plugin za [MeshCentral](https://github.com/Ylianst/MeshCentral) koji preko MeshA
 
 ## Skupno pokretanje i CSV
 
-**My Server → Plugins → klik na „Mesh Master“** (samo site administratori):
+**Ikona Mesh Master na dnu bočnog izbornika** (ili My Server → Plugins → „Mesh Master“), tab *Pokretanje na više računala* (samo site administratori):
 
 - odaberite zadatak (*Monitori*, *Pisači u mreži (SNMP)* ili *Prilagođena skripta* – posebno polje za Windows i za Linux/macOS) i grupu uređaja (ili *Sve grupe*) pa **Pokreni**;
 - napredak po uređaju (Čeka / Izvršava se / Gotovo / Greška / Offline) osvježava se sam;
@@ -39,7 +39,7 @@ Agent na odabranom računalu skenira lokalnu mrežu SNMP-om (UDP 161) i za svaki
 
 ## Serijski brojevi računala
 
-Gumb **„Serijski brojevi“** na popisu uređaja (My Devices, pored „Group Action“) otvara pretragu serijskih brojeva svih računala. Mogu je koristiti **svi korisnici**: svatko vidi samo računala na koja ima pravo *Device Details* (pregled kartice Details).
+Ikona **Mesh Master** na dnu bočnog izbornika (ispod crte, u oba MeshCentral sučelja) otvara pretragu serijskih brojeva svih računala; administratori je imaju kao tab *Serijski brojevi računala*. Mogu je koristiti **svi korisnici**: svatko vidi samo računala na koja ima pravo *Device Details* (pregled kartice Details).
 
 - Pretraga po serijskom broju (BIOS, kućište, matična ploča), asset tagu, UUID-u, nazivu računala, proizvođaču ili modelu; dovoljan je dio broja, a razmaci i crtice se zanemaruju.
 - Tablica: računalo (online/offline, OS), grupa, proizvođač, model, serijski brojevi i datum podataka; klik na računalo otvara njegovu stranicu. Stupci se sortiraju klikom na naslov.

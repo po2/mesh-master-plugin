@@ -96,6 +96,7 @@ function fakeDom(modern) {
         Object.defineProperty(e, 'className', { get: () => [...cls].join(' '), set: (v) => { cls.clear(); v.split(' ').filter(Boolean).forEach((c) => cls.add(c)); } });
         Object.defineProperty(e, 'id', { get: () => e._id, set: (v) => { e._id = v; els[v] = e; } });
         e.appendChild = (c) => { e.children.push(c); };
+        e.setAttribute = (k, v) => { e['attr_' + k] = v; };
         return e;
     };
     const nav = mk('nav'), bar = mk('div'), server = mk('a'), h1 = mk('h1'), back = mk('div'), sub = mk('span'), frame = mk('iframe'), title = mk('span');
@@ -129,8 +130,10 @@ test('browser: left menu item + Mesh Master panel', () => {
     const d = fakeDom(true), pages = [];
     const ctx = load(d, { userinfo: { siteadmin: 0xFFFFFFFF }, go: (x) => { pages.push(x); vm.runInContext('pluginHandler.meshmaster.goPageEnd(' + x + ')', ctx); } });
     vm.runInContext('pluginHandler.meshmaster.onWebUIStartupEnd(); pluginHandler.meshmaster.onWebUIStartupEnd();', ctx);
-    assert.strictEqual(d.nav.children.length, 1);
-    const item = d.nav.children[0];
+    assert.strictEqual(d.nav.children.length, 2, 'separator line + item');
+    assert.strictEqual(d.nav.children[0].id, 'LeftMenuMeshMasterSep');
+    const item = d.nav.children[1];
+    assert.ok(item.innerHTML.includes('fa-clipboard-list'));
     assert.strictEqual(item.id, 'LeftMenuMeshMaster');
     assert.ok(/fa-solid fa-[a-z-]+/.test(item.innerHTML));
 
@@ -159,9 +162,9 @@ test('browser: left menu item + Mesh Master panel', () => {
     // classic UI: SVG tile appended to the bar
     const d3 = fakeDom(false);
     vm.runInContext('pluginHandler.meshmaster.onWebUIStartupEnd();', load(d3, { userinfo: {}, go: () => { } }));
-    assert.strictEqual(d3.bar.children.length, 1);
-    assert.strictEqual(d3.bar.children[0].className, 'lbbutton');
-    assert.ok(d3.bar.children[0].innerHTML.includes('<svg viewBox="0 0 '));
+    assert.strictEqual(d3.bar.children.length, 2);
+    assert.strictEqual(d3.bar.children[1].className, 'lbbutton');
+    assert.ok(d3.bar.children[1].innerHTML.includes('<svg viewBox="0 0 384 512"'));
 });
 
 test('browser: serial number search page logic', () => {
