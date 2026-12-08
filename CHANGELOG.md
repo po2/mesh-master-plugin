@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.6.1
+- Ispravak: u tabu Speedtest odabir računala nije se pamtio, pa je „Pokreni“ javljao „Odaberite računala.“
+
 ## 0.6.0
 - Novi tab **Speedtest** (Windows): mjerenje brzine veze svakih X minuta (5 – 60) kroz Y dana (do 30) na odabranim računalima. Testovi: Ookla speedtest.net, Mesh server, Ping, HTTP download, HTTP upload. Više testova na istom računalu izvršava se jedan za drugim.
 - Testove izvršava samo računalo iz Task Schedulera, a rezultati se spremaju lokalno. **Osvježi** ih preuzima na server, uz graf brzine i pinga kroz vrijeme te CSV. Rezultati se brišu samo na zahtjev.

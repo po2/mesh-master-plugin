@@ -121,12 +121,14 @@ function shownPcs() { var g = document.getElementById('grp').value; return pcs.f
 function renderPcs() {
     var list = shownPcs(), h = '';
     list.forEach(function (p) {
-        h += '<label title="' + esc(p.mesh) + '"><input type="checkbox" ' + (checked[p.id] ? 'checked ' : '') + 'onchange="checked[\'' + p.id + '\']=this.checked;estimate()" /> <span class="' + (p.online ? 'on' : 'off') + '">●</span> ' + esc(p.name) + '</label>';
+        h += '<label title="' + esc(p.mesh) + '"><input type="checkbox" data-id="' + esc(p.id) + '" ' + (checked[p.id] ? 'checked ' : '') + 'onchange="pickPc(this)" /> <span class="' + (p.online ? 'on' : 'off') + '">●</span> ' + esc(p.name) + '</label>';
     });
     document.getElementById('pcs').innerHTML = h || 'Nema Windows računala na kojima smijete pokretati naredbe.';
     document.getElementById('pcs').className = h ? '' : 'muted';
     estimate();
 }
+// (not inline "checked[...] = ...": inside an onchange attribute "checked" is the checkbox's own property)
+function pickPc(el) { checked[el.getAttribute('data-id')] = el.checked; estimate(); }
 function checkAll(v) { shownPcs().forEach(function (p) { checked[p.id] = v; }); renderPcs(); }
 function selectedPcs() { return pcs.filter(function (p) { return checked[p.id]; }); }
 
