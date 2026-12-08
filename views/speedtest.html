@@ -49,7 +49,9 @@
 
     <table id="tests"></table>
     <div class="row"><input type="button" value="+ Dodaj test" onclick="addTest()" /></div>
-    <div class="row"><label>Adresa MeshCentral servera (za test „Mesh server“ i preuzimanje speedtest.exe): <input id="meshUrl" type="text" size="50" /></label></div>
+    <div class="row"><label>Adresa MeshCentral servera (za test „Mesh server“ i preuzimanje speedtest.exe): <input id="meshUrl" type="text" size="50" oninput="meshUrlState.call(this)" /></label>
+        <input type="button" value="Spremi" onclick="saveMeshUrl()" /> <span id="meshUrlMsg"></span>
+        <div class="muted" id="meshUrlState"></div></div>
     <div class="row muted" id="estimate"></div>
     <div class="row"><input type="button" value="Pokreni na odabranim računalima" onclick="schedule()" /> <span id="msg"></span></div>
 </div>
@@ -244,11 +246,33 @@ function lastText(r) {
     if (r.ping != null) parts.push('ping ' + n1(r.ping) + ' ms');
     return h + parts.join(' · ');
 }
+var savedMeshUrl = '';
+function meshUrlState() {
+    var v = document.getElementById('meshUrl').value.trim(), el = document.getElementById('meshUrlState');
+    if (this && this.id == 'meshUrl') document.getElementById('meshUrlMsg').textContent = '';
+    if (!savedMeshUrl && v == new URL('meshmaster-speedtest/', location.href).href) el.textContent = 'Nije spremljeno – predložena je adresa kojom ste otvorili MeshCentral u ovom pregledniku. Provjerite vide li je računala pa kliknite „Spremi“.';
+    else if (!savedMeshUrl) el.textContent = 'Nije spremljeno – kliknite „Spremi“ (ili „Pokreni“ sprema upisanu adresu).';
+    else if (v == savedMeshUrl) el.textContent = 'Spremljena adresa (koriste je sva računala i svi administratori).';
+    else el.textContent = 'Izmijenjeno, nije spremljeno – spremljena je ' + savedMeshUrl + '. Kliknite „Spremi“ (ili „Pokreni“ sprema upisanu adresu).';
+}
+function saveMeshUrl() {
+    var msg = document.getElementById('meshUrlMsg'), mu = document.getElementById('meshUrl');
+    msg.textContent = 'Spremam...';
+    post({ api: 'stmeshurl', meshUrl: mu.value.trim() }).then(function (r) {
+        if (r.error) { msg.innerHTML = '<span class="err">' + esc(r.error) + '</span>'; return; }
+        savedMeshUrl = mu.value = r.meshUrl;
+        msg.innerHTML = '<span class="ok">Spremljeno.</span>';
+        meshUrlState();
+        setTimeout(function () { msg.textContent = ''; }, 4000);
+    }).catch(function (e) { msg.innerHTML = '<span class="err">Greška: ' + esc(e.message || e) + '</span>'; });
+}
 function refresh() {
     return get('st').then(function (d) {
         data = d;
         var mu = document.getElementById('meshUrl');
-        if (!mu.value) mu.value = d.meshUrl || new URL('meshmaster-speedtest/', location.href).href;
+        savedMeshUrl = d.meshUrl || '';
+        if (!mu.value) mu.value = savedMeshUrl || new URL('meshmaster-speedtest/', location.href).href;
+        meshUrlState();
         document.getElementById('tool').innerHTML = d.tool ? '– na serveru: ' + Math.round(d.tool.size / 1024) + ' KB, učitan ' + fmt(d.tool.time) : '– nije učitan na server';
         var now = Date.now(), busy = false;
         var h = '<tr><th>Računalo</th><th>Grupa</th><th>Testovi</th><th>Zadnje mjerenje</th><th>Mjerenja</th><th>Stanje</th><th>Akcije</th></tr>';

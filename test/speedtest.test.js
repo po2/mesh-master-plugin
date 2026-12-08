@@ -240,6 +240,25 @@ test('speedtest: continuous ping', async () => {
     assert.ok(!fs.existsSync(pfile), 'ping results deleted too');
 });
 
+test('speedtest: the mesh server address is saved', () => {
+    const e = env();
+    const { cleanMeshUrl } = e.st._internal;
+    assert.strictEqual(cleanMeshUrl('https://mesh.firma.hr'), 'https://mesh.firma.hr/meshmaster-speedtest/');
+    assert.strictEqual(cleanMeshUrl(' https://mesh.firma.hr:8443/mc/ '), 'https://mesh.firma.hr:8443/mc/meshmaster-speedtest/');
+    assert.strictEqual(cleanMeshUrl('https://mesh.firma.hr/meshmaster-speedtest'), 'https://mesh.firma.hr/meshmaster-speedtest/');
+    for (const bad of ['', 'mesh.firma.hr', 'ftp://x/', 'https://a b/', 'https://x/"><script>', 'https://x/?a=1']) assert.strictEqual(cleanMeshUrl(bad), null, bad);
+    assert.strictEqual(JSON.parse(get(e, { api: 'st' }).body).meshUrl, '');
+    assert.strictEqual(post(e, { api: 'stmeshurl', meshUrl: 'nije adresa' }).code, 400);
+    const r = post(e, { api: 'stmeshurl', meshUrl: 'https://mesh.firma.hr' });
+    assert.deepStrictEqual(JSON.parse(r.body), { ok: true, meshUrl: 'https://mesh.firma.hr/meshmaster-speedtest/' });
+    assert.strictEqual(JSON.parse(get(e, { api: 'st' }).body).meshUrl, 'https://mesh.firma.hr/meshmaster-speedtest/');
+    // kept after a restart
+    const saved = JSON.parse(fs.readFileSync(path.join(e.datapath, 'meshmaster-speedtest.json'), 'utf8'));
+    assert.strictEqual(saved.meshUrl, 'https://mesh.firma.hr/meshmaster-speedtest/');
+    // other users can not change it
+    assert.strictEqual(post(e, { api: 'stmeshurl', meshUrl: 'https://x.hr' }, { _id: 'user//ana', domain: '', siteadmin: 0 }).code, 401);
+});
+
 test('speedtest: errors from the computer and rights', async () => {
     const e = env();
     e.webserver.wsagents['node//win1'] = {};

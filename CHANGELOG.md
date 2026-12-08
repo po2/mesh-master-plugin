@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1
+- Speedtest: gumb **Spremi** uz adresu MeshCentral servera. Adresa se sprema na server odmah (za sve administratore i nakon restarta), bez pokretanja testa. Ispod polja piše je li adresa spremljena, izmijenjena ili samo predložena (adresa kojom je MeshCentral otvoren u pregledniku). „Pokreni“ i dalje sprema upisanu adresu.
+- Adresa se može upisati i skraćeno (npr. `https://mesh.firma.hr`); plugin sam doda `/meshmaster-speedtest/`.
+
 ## 0.7.0
 - Speedtest: **Ping je sada neprekidan** – jedan ping u sekundi kroz cijelo razdoblje testa (zamjenjuje dosadašnji ping svakih X minuta). Radi kao zaseban proces sa svojim zakazanim zadatkom `\MeshMaster Ping` koji se pokreće pri paljenju računala i provjerava svakih 5 minuta, pa se nakon restarta sam nastavi. Na kraju razdoblja sam se zaustavi i ukloni svoj zadatak.
 - Na računalu se sprema sažetak svake minute (poslano, izgubljeno, prosjek, min, max, jitter, je li u toj minuti radio test brzine) i svaki **prekid veze** (3 ili više izgubljenih pingova zaredom) s početkom, krajem i trajanjem.
