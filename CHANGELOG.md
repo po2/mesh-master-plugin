@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0
+- Speedtest: novi test **Oracle (listener)** prema Oracle serveru (IP adresa ili domena i port, zadano 1521), s intervalom 5 – 60 min kroz najviše 30 dana kao ostali testovi:
+  - **TCP spajanje** na listener, 5 pokušaja: prosjek, min, max i postotak neuspjelih. Na računalu ne treba ništa.
+  - **tnsping** za TNS alias ili `host:port/servis` (prazno = server:port), prosjek od 3 pokušaja. Treba instaliran Oracle klijent; `tnsping.exe` se traži u PATH-u, `ORACLE_HOME` i registru. Ako ga nema, mjerenje je neuspjelo s porukom „Oracle klijent (tnsping.exe) nije pronađen na računalu“.
+  - Može se odabrati jedno ili oboje. Greške (npr. `TNS-12541`, isteklo vrijeme) spremaju se uz mjerenje.
+- Novi graf **Oracle (ms)**: TCP spajanje (crta prosjek, sjena min – max) i tnsping (isprekidana crta), uz neuspjela mjerenja. CSV ima nove stupce za Oracle TCP spajanje (prosjek, min, max) i tnsping.
+- Graf pinga se ne prikazuje kad nema ping podataka. Skala grafa više ne reže vrijednosti koje nemaju sjenu min – max.
+
 ## 0.9.1
 - Speedtest: na istom računalu može raditi više iperf3 testova prema istom serveru i portu s različitim postavkama (broj paralelnih veza, UDP brzina, smjer, trajanje). Prije je novi test s istim serverom, portom i protokolom zamijenio stari. Ponovno pokretanje potpuno istih postavki i dalje samo mijenja interval i trajanje.
 

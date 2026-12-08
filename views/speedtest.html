@@ -74,6 +74,7 @@
     <div class="chart" id="speedChart"></div>
     <div class="chart" id="pingChart"></div>
     <div class="chart" id="lossChart"></div>
+    <div class="chart" id="oraChart"></div>
     <div id="gNote" class="muted"></div>
 </div>
 
@@ -97,7 +98,7 @@ try { window.sessionStorage.setItem('meshmasterTab', 'speedtest'); } catch (ex) 
 var BASE = 'pluginadmin.ashx?pin=meshmaster';
 var pcs = [], checked = {}, data = { nodes: [] }, graph = null, pollTimer = null;
 var COLORS = ['#1f6fb4', '#2ca02c', '#9467bd', '#ff7f0e', '#8c564b', '#17becf', '#e377c2', '#7f7f7f', '#bcbd22', '#0b3d6b'];
-var TYPES = [['ookla', 'Ookla speedtest.net'], ['mesh', 'Mesh server'], ['ping', 'Ping'], ['httpdown', 'HTTP download'], ['httpup', 'HTTP upload'], ['iperf', 'iperf3']];
+var TYPES = [['ookla', 'Ookla speedtest.net'], ['mesh', 'Mesh server'], ['ping', 'Ping'], ['httpdown', 'HTTP download'], ['httpup', 'HTTP upload'], ['iperf', 'iperf3'], ['oracle', 'Oracle (listener)']];
 var OP = { running: 'u tijeku', queued: 'čeka spajanje', done: 'gotovo', error: 'greška' };
 
 function esc(s) { if (s == null) return ''; return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
@@ -116,6 +117,7 @@ function label(t) {
         case 'ping': return 'Ping ' + t.target;
         case 'httpdown': return 'HTTP download ' + t.url;
         case 'httpup': return 'HTTP upload ' + t.url;
+        case 'oracle': return 'Oracle ' + t.target + ':' + t.port + ' (' + [t.tcp ? 'TCP' : null, t.tns ? 'tnsping' + (t.tnsTarget ? ' ' + t.tnsTarget : '') : null].filter(function (x) { return x; }).join(' + ') + ')';
         case 'iperf': return 'iperf3 ' + t.target + ':' + t.port + ' (' + (t.proto == 'udp' ? 'UDP ' + t.bw + ' Mbit/s' : 'TCP' + (t.streams > 1 ? ', ' + t.streams + ' veze' : '')) + ', ' + ({ down: 'download', up: 'upload', both: 'download + upload' }[t.dir] || t.dir) + ', ' + t.dur + ' s)';
     }
     return t.type;
@@ -181,6 +183,13 @@ function testType(id) {
                 + ' <select class="dur" onchange="estimate()"><option value="5">5 s</option><option value="10" selected>10 s</option><option value="30">30 s</option></select>';
             break;
         }
+        case 'oracle':
+            h = 'server: <input class="target" type="text" style="width:150px" placeholder="IP adresa ili domena" />'
+                + ' port <input class="port" type="number" min="1" max="65535" style="width:70px" value="1521" />'
+                + ' &nbsp;<label title="Vrijeme TCP spajanja na listener (5 pokušaja); ne treba ništa na računalu"><input class="oraTcp" type="checkbox" checked /> TCP spajanje</label>'
+                + ' &nbsp;<label title="Treba instaliran Oracle klijent (tnsping.exe)"><input class="oraTns" type="checkbox" onchange="this.parentNode.nextElementSibling.style.display = this.checked ? \'\' : \'none\'" /> tnsping</label>'
+                + '<span style="display:none"> <input class="tnsTarget" type="text" style="width:190px" placeholder="TNS alias ili host:port/servis" /> <span class="muted">prazno = server:port</span></span>';
+            break;
         case 'httpup': h = 'URL (prima POST): <input class="url" type="text" placeholder="https://..." /> veličina <select class="size" onchange="estimate()">' + sizes([1, 5, 10, 25], 10) + '</select>'; break;
     }
     tr.querySelector('.params').innerHTML = h;
@@ -199,7 +208,8 @@ function readTests() {
     var rows = document.querySelectorAll('#tests tr');
     for (var i = 0; i < rows.length; i++) {
         var r = rows[i], v = function (c) { var e = r.querySelector('.' + c); return e ? e.value : undefined; };
-        out.push({ type: v('type'), interval: v('interval'), days: v('days'), serverId: v('serverId'), size: v('size'), target: v('target'), url: v('url'), port: v('port'), proto: v('proto'), streams: v('streams'), bw: v('bw'), dir: v('dir'), dur: v('dur') });
+        var ck = function (c) { var e = r.querySelector('.' + c); return e ? (e.checked ? '1' : '') : undefined; };
+        out.push({ type: v('type'), interval: v('interval'), days: v('days'), serverId: v('serverId'), size: v('size'), target: v('target'), url: v('url'), port: v('port'), proto: v('proto'), streams: v('streams'), bw: v('bw'), dir: v('dir'), dur: v('dur'), tcp: ck('oraTcp'), tns: ck('oraTns'), tnsTarget: v('tnsTarget') });
     }
     return out;
 }
@@ -435,7 +445,7 @@ function buildSeries(d, from, to) {
     return order.map(function (id) {
         var t = tests[id], rows = by[id];
         rows.sort(function (a, b) { return a[0] - b[0]; });
-        var lbl = t ? t.label : ({ ookla: 'Ookla', mesh: 'Mesh server', ping: 'Ping', httpdown: 'HTTP download', httpup: 'HTTP upload', iperf: 'iperf3' }[rows[0][9]] || rows[0][9]) + ' (završen)';
+        var lbl = t ? t.label : ({ ookla: 'Ookla', mesh: 'Mesh server', ping: 'Ping', httpdown: 'HTTP download', httpup: 'HTTP upload', iperf: 'iperf3', oracle: 'Oracle' }[rows[0][9]] || rows[0][9]) + ' (završen)';
         return { id: id, label: lbl, interval: (t && t.interval) || 60, rows: rows };
     });
 }
@@ -509,7 +519,7 @@ function drawGraph() {
     series.forEach(function (s) { times.push(s.rows[0][0], s.rows[s.rows.length - 1][0]); });
     d.pm.forEach(function (r) { if (r[0] >= from && r[0] <= to) { times.push(r[0]); } });
     if (times.length == 0) {
-        ['speedChart', 'pingChart', 'lossChart'].forEach(function (x) { document.getElementById(x).innerHTML = ''; });
+        ['speedChart', 'pingChart', 'lossChart', 'oraChart'].forEach(function (x) { document.getElementById(x).innerHTML = ''; });
         document.getElementById('pingSummary').innerHTML = '';
         document.getElementById('legend').innerHTML = '';
         var lastAll = Math.max.apply(null, d.rows.map(function (r) { return r[0]; }).concat(d.pm.map(function (r) { return r[0]; }), [0]));
@@ -534,10 +544,11 @@ function drawGraph() {
     var lg = '';
     series.forEach(function (s) {
         var hasUp = s.rows.some(function (r) { return r[4] != null; }), hasDown = s.rows.some(function (r) { return r[3] != null; });
+        if (s.rows[0][9] == 'oracle') { lg += '<span><i style="border-color:' + s.color + '"></i>' + esc(s.label) + ' <span class="muted">(puna crta TCP spajanje, isprekidana tnsping)</span></span>'; return; }
         lg += '<span><i style="border-color:' + s.color + '"></i>' + esc(s.label) + (hasDown && hasUp ? ' <span class="muted">(puna crta download, isprekidana upload)</span>' : '') + '</span>';
     });
     pings.forEach(function (s) { lg += '<span><i style="border-color:' + s.color + '"></i>' + esc(s.label) + ' <span class="muted">(crta prosjek, sjena min – max)</span></span>'; });
-    if (series.length) lg += '<span><i style="border-color:#d62728;border-top-width:6px;width:4px"></i>neuspjelo mjerenje brzine</span>';
+    if (series.length) lg += '<span><i style="border-color:#d62728;border-top-width:6px;width:4px"></i>neuspjelo mjerenje</span>';
     if (pings.length) lg += '<span><i style="border-color:rgba(214,39,40,.35);border-top-width:10px"></i>prekid veze (ping)</span>';
     document.getElementById('legend').innerHTML = lg;
     document.getElementById('pingSummary').innerHTML = pingSummary(pings, z ? from : tmin, z ? to : tmax);
@@ -546,9 +557,21 @@ function drawGraph() {
     var bands = [];
     pings.forEach(function (s) { s.outages.forEach(function (o) { bands.push({ from: o.from, to: o.to, s: s, o: o }); }); });
 
-    var speed = [], ping = [], loss = [], fails = [];
+    var speed = [], ping = [], loss = [], fails = [], ora = [], oraFails = [];
     series.forEach(function (s) {
         var down = [], up = [], p = [];
+        if (s.rows[0][9] == 'oracle') {
+            // Oracle: TCP connect time (with min - max shade) and tnsping, in a chart of their own
+            var tc = [], tn = [];
+            s.rows.forEach(function (r) {
+                if (r[2] === 0) oraFails.push({ t: r[0], s: s, err: r[8] });
+                if (r[11] != null) tc.push([r[0], r[11], null, r[7], r[13], r[14]]);
+                if (r[12] != null) tn.push([r[0], r[12]]);
+            });
+            if (tc.length) ora.push({ s: s, pts: tc, name: 'TCP spajanje', ora: true, area: true });
+            if (tn.length) ora.push({ s: s, pts: tn, dash: true, name: 'tnsping', ora: true });
+            return;
+        }
         s.rows.forEach(function (r) {
             if (r[2] === 0) fails.push({ t: r[0], s: s, err: r[8] });
             if (r[3] != null) down.push([r[0], r[3], r]);
@@ -571,7 +594,10 @@ function drawGraph() {
     });
     if (speed.length || fails.length) chart('speedChart', 'Brzina (Mbit/s)', speed, fails, bands, tmin, tmax, ' Mbit/s', 240);
     else document.getElementById('speedChart').innerHTML = '';
-    chart('pingChart', 'Ping (ms)', ping, [], bands, tmin, tmax, ' ms', 240);
+    if (ping.length) chart('pingChart', 'Ping (ms)', ping, [], bands, tmin, tmax, ' ms', 240);
+    else document.getElementById('pingChart').innerHTML = '';
+    if (ora.length || oraFails.length) chart('oraChart', 'Oracle (ms)', ora, oraFails, bands, tmin, tmax, ' ms', 200);
+    else document.getElementById('oraChart').innerHTML = '';
     if (loss.length) chart('lossChart', 'Gubitak paketa (%)', loss, [], bands, tmin, tmax, ' %', 140, 5);
     else document.getElementById('lossChart').innerHTML = '';
     var total = series.reduce(function (a, s) { return a + s.rows.length; }, 0);
@@ -599,7 +625,10 @@ function chart(elId, title, lines, fails, bands, tmin, tmax, unit, H, minMax) {
     // a few very high ping peaks should not flatten the whole graph: cap at 3x the 99th percentile of the averages
     var avgs = [];
     lines.forEach(function (l) { if (l.area) l.pts.forEach(function (p) { avgs.push(p[1]); }); });
-    if (avgs.length > 20) { avgs.sort(function (a, b) { return a - b; }); var cap = avgs[Math.floor(avgs.length * 0.99)] * 3; if (cap > 0 && cap < vmax) vmax = cap; }
+    // (lines without a shade, e.g. tnsping, are always shown whole)
+    var plain = minMax || 0;
+    lines.forEach(function (l) { if (!l.area) l.pts.forEach(function (p) { if (p[1] > plain) plain = p[1]; }); });
+    if (avgs.length > 20) { avgs.sort(function (a, b) { return a - b; }); var cap = Math.max(avgs[Math.floor(avgs.length * 0.99)] * 3, plain); if (cap > 0 && cap < vmax) vmax = cap; }
     vmax = niceMax(vmax * 1.05);
     var X = function (t) { return L + (t - tmin) / (tmax - tmin) * pw; }, Y = function (v) { return T + ph - Math.min(v, vmax) / vmax * ph; };
     var s = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" style="font-size:11px;font-family:Arial">';
@@ -662,6 +691,7 @@ function chart(elId, title, lines, fails, bands, tmin, tmax, unit, H, minMax) {
             if (best == null || Math.abs(p[0] - t) < Math.abs(best - t)) best = p[0];
             var line = '<div><span style="color:' + l.s.color + '">■</span> ' + esc(l.s.label);
             if (l.bar) line += ': <b>' + n1(p[1]) + ' %</b> <span class="muted">(' + p[2] + ' od ' + p[3] + ')</span>';
+            else if (l.ora) line += ' ' + l.name + ': <b>' + n1(p[1]) + ' ms</b>' + (p[4] != null ? ' <span class="muted">(min ' + n1(p[4]) + ', max ' + n1(p[5]) + (p[3] ? ', neuspjelo ' + n1(p[3]) + ' %' : '') + ')</span>' : '');
             else if (l.area) line += ': <b>' + n1(p[1]) + ' ms</b> <span class="muted">(min ' + n1(p[4]) + ', max ' + n1(p[5]) + (p[2] != null ? ', jitter ' + n1(p[2]) : '') + (p[3] ? ', gubitak ' + n1(p[3]) + ' %' : '') + ')</span>' + (p[6] ? ' <span class="warn">za vrijeme testa brzine</span>' : '');
             else line += (l.name != 'ping' ? ' ' + l.name : '') + ': <b>' + n1(p[1]) + unit + '</b>' + (l.name == 'ping' && p[2] != null ? ' · jitter ' + n1(p[2]) + ' ms' : '') + (l.name == 'ping' && p[3] != null ? ' · gubitak ' + n1(p[3]) + ' %' : '')
                 + (l.name != 'ping' && p[2] && p[2][9] == 'iperf' ? (p[2][5] == null && p[2][6] != null ? ' · jitter ' + n1(p[2][6]) + ' ms' : '') + (p[2][5] == null && p[2][7] != null ? ' · gubitak ' + n1(p[2][7]) + ' %' : '') + (p[2][10] != null ? ' · retransmisije ' + p[2][10] : '') : '');
@@ -716,7 +746,7 @@ function period(a, b) {
 // Paints the title, legend, ping summary and the charts onto a canvas (2x) and downloads it.
 function savePng() {
     if (!graph) return;
-    var box = document.getElementById('graphBox'), parts = ['legend', 'pingSummary', 'speedChart', 'pingChart', 'lossChart'].map(function (x) { return document.getElementById(x); });
+    var box = document.getElementById('graphBox'), parts = ['legend', 'pingSummary', 'speedChart', 'pingChart', 'lossChart', 'oraChart'].map(function (x) { return document.getElementById(x); });
     var visible = parts.filter(function (el) { return el.offsetHeight > 0; });
     var top0 = visible[0].getBoundingClientRect().top, left0 = box.getBoundingClientRect().left + 10;
     var bottom = Math.max.apply(null, visible.map(function (el) { return el.getBoundingClientRect().bottom; }));

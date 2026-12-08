@@ -261,6 +261,45 @@ test('speedtest: the mesh server address is saved', () => {
     assert.strictEqual(post(e, { api: 'stmeshurl', meshUrl: 'https://x.hr' }, { _id: 'user//ana', domain: '', siteadmin: 0 }).code, 401);
 });
 
+test('speedtest: Oracle listener', async () => {
+    const e = env();
+    const { cleanTests, testLabel } = e.st._internal;
+    const now = Date.parse('2026-12-08T10:00:00Z');
+    const base = { type: 'oracle', interval: 15, days: 7, target: 'db.firma.hr', port: '', tcp: '1', tns: '' };
+    let c = cleanTests([base, Object.assign({}, base, { tns: '1', tnsTarget: 'PROD' }), Object.assign({}, base, { tcp: '', tns: '1' })], now);
+    assert.ifError(c.error);
+    assert.deepStrictEqual([c.tests[0].port, c.tests[0].tcp, c.tests[0].tns, c.tests[0].sig], [1521, true, false, 'oracle|db.firma.hr:1521|T|']);
+    assert.strictEqual(c.tests[1].sig, 'oracle|db.firma.hr:1521|TN|prod');
+    assert.strictEqual(testLabel(c.tests[0]), 'Oracle db.firma.hr:1521 (TCP)');
+    assert.strictEqual(testLabel(c.tests[1]), 'Oracle db.firma.hr:1521 (TCP + tnsping PROD)');
+    assert.strictEqual(testLabel(c.tests[2]), 'Oracle db.firma.hr:1521 (tnsping)');
+    assert.strictEqual(cleanTests([Object.assign({}, base, { tns: '1', tnsTarget: 'db.firma.hr:1521/orcl.firma.hr' })], now).tests[0].tnsTarget, 'db.firma.hr:1521/orcl.firma.hr');
+    const bad = (x) => cleanTests([Object.assign({}, base, x)], now).error;
+    for (const x of [{ tcp: '', tns: '' }, { target: '' }, { target: 'db firma' }, { port: '99999' }, { tns: '1', tnsTarget: 'PROD & calc' }, { tns: '1', tnsTarget: '"x"' }]) assert.ok(bad(x), JSON.stringify(x));
+    const agent = require('../lib/speedtest-agent.js');
+    assert.ok(/'oracle' \{ RunOracle \$t \$row \}/.test(agent.RUNNER) && /function TnspingExe/.test(agent.RUNNER));
+
+    // results: graph rows and CSV
+    e.webserver.wsagents['node//win1'] = {};
+    e.agents['node//win1'] = () => status({ tests: c.tests });
+    post(e, { api: 'stschedule', nodeids: 'node//win1', tests: JSON.stringify([Object.assign({}, base, { tns: '1', tnsTarget: 'PROD' })]) });
+    await wait();
+    const id = c.tests[1].id;
+    const rows = [
+        { t: '2026-12-08T10:00:00.000Z', id, type: 'oracle', ok: true, tcp: 2.4, tcpMin: 1.9, tcpMax: 3.1, loss: 0, tns: 20, srv: 'db.firma.hr:1521' },
+        { t: '2026-12-08T10:15:00.000Z', id, type: 'oracle', ok: false, loss: 100, srv: 'db.firma.hr:1521', err: 'TCP: 10.0.0.5:1521 se ne odaziva: isteklo vrijeme (3 s); tnsping: TNS-12535: TNS:operation timed out' }
+    ];
+    fs.mkdirSync(path.dirname(e.st._internal.cacheFile('node//win1')), { recursive: true });
+    fs.writeFileSync(e.st._internal.cacheFile('node//win1'), rows.map((x) => JSON.stringify(x)).join('\n') + '\n');
+    const g = JSON.parse(get(e, { api: 'strows', id: 'node//win1' }).body);
+    assert.deepStrictEqual(g.rows[0].slice(9), ['oracle', null, 2.4, 20, 1.9, 3.1]);
+    assert.strictEqual(g.rows[1][2], 0);
+    const lines = get(e, { api: 'stcsv', id: 'node//win1' }).body.split('\r\n');
+    assert.ok(lines[0].includes(';Oracle TCP spajanje (ms);Oracle TCP min (ms);Oracle TCP max (ms);tnsping (ms);Greška'));
+    assert.ok(lines[1].includes('Oracle db.firma.hr:1521 (TCP + tnsping PROD)') && lines[1].endsWith(';2,4;1,9;3,1;20;'), lines[1]);
+    assert.ok(lines[2].includes(';Ne;') && lines[2].includes('TNS-12535'), lines[2]);
+});
+
 test('speedtest: errors from the computer and rights', async () => {
     const e = env();
     e.webserver.wsagents['node//win1'] = {};
@@ -403,7 +442,7 @@ test('speedtest: iperf3', async () => {
     const rows = [{ t: '2026-12-08T10:00:00.000Z', id: c.tests[0].id, type: 'iperf', ok: true, down: 93.5, up: 41.2, retr: 17, srv: '10.7.90.25:5202' }];
     fs.writeFileSync(e.st._internal.cacheFile('node//win1'), rows.map((x) => JSON.stringify(x)).join('\n') + '\n');
     const lines = get(e, { api: 'stcsv', id: 'node//win1' }).body.split('\r\n');
-    assert.ok(lines[0].includes(';TCP retransmisije;Greška'));
-    assert.ok(lines[1].includes(';iperf3 10.7.90.25:5202;Da;93,5;41,2;') && lines[1].endsWith(';17;'), lines[1]);
+    assert.ok(lines[0].includes(';TCP retransmisije;Oracle TCP spajanje (ms);'));
+    assert.ok(lines[1].includes(';iperf3 10.7.90.25:5202;Da;93,5;41,2;') && lines[1].endsWith(';17;;;;;'), lines[1]);
     assert.strictEqual(JSON.parse(get(e, { api: 'strows', id: 'node//win1' }).body).rows[0][10], 17);
 });
