@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0
+- Novi tab **Speedtest** (Windows): mjerenje brzine veze svakih X minuta (5 – 60) kroz Y dana (do 30) na odabranim računalima. Testovi: Ookla speedtest.net, Mesh server, Ping, HTTP download, HTTP upload. Više testova na istom računalu izvršava se jedan za drugim.
+- Testove izvršava samo računalo iz Task Schedulera, a rezultati se spremaju lokalno. **Osvježi** ih preuzima na server, uz graf brzine i pinga kroz vrijeme te CSV. Rezultati se brišu samo na zahtjev.
+- Ookla Speedtest CLI se instalira preko wingeta, a ako to ne uspije, preuzima se s MeshCentral servera (u tabu Speedtest može se učitati Ooklin .zip).
+
 ## 0.5.3
 - Ispravak: nakon osvježavanja stranice (F5) Mesh Master otvoren iz bočnog izbornika i dalje je ponekad ostajao na praznoj stranici „My Server Plugins“. Plugin sada nakon učitavanja stranice još nekoliko sekundi sam provjerava je li prikazana prazna stranica pluginova i ponovno otvara Mesh Master, neovisno o tome javi li mu MeshCentral promjenu stranice.
 - Otvaranje Mesh Mastera više ne pada ako podaci o korisniku još nisu učitani.

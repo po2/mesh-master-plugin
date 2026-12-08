@@ -47,6 +47,33 @@ Ikona **Mesh Master** na dnu bočnog izbornika (odvojena razmakom, u oba MeshCen
 - **Preuzmi CSV** – prikazani redovi, format za Excel.
 - Podaci su oni koje MeshCentral već sprema o hardveru (isti kao na kartici Details), od zadnjeg spajanja agenta. Na računalima se ništa ne pokreće, pa su uključena i offline računala.
 
+## Speedtest (Windows)
+
+Tab **Speedtest** na stranici Mesh Master (samo site administratori): mjerenje brzine veze na odabranim Windows računalima svakih X minuta (5 – 60, u koracima od 5) kroz Y dana (najviše 30). Testove izvršava samo računalo iz Task Schedulera (zadatak `MeshMaster Speedtest`, kao SYSTEM), pa mjerenja rade i kad MeshCentral server ili agent nisu dostupni. Rezultati se spremaju na računalu i po potrebi preuzimaju na server.
+
+![Speedtest](docs/speedtest.png)
+
+| Test | Što mjeri |
+|---|---|
+| **Ookla speedtest.net** | download, upload, ping, jitter, gubitak paketa, server, ISP i link na rezultat; zadano najbliži server, ili upišite ID servera |
+| **Mesh server** | ping, download i upload prema MeshCentral serveru (1, 5, 10 ili 25 MB) |
+| **Ping** | latencija, jitter i gubitak paketa prema upisanoj adresi |
+| **HTTP download** | brzina preuzimanja datoteke s upisanog URL-a (najviše odabrani broj MB) |
+| **HTTP upload** | brzina slanja (POST) na upisani URL |
+
+- Na istom računalu može biti više testova (npr. Ookla svakih 15 min i Mesh server svakih 30 min). Izvršavaju se jedan za drugim, nikad istovremeno; svaki test na računalu ima nasumičan pomak da se računala na istoj mreži ne mjere u istoj sekundi. Isti test ponovno pokrenut na računalu (ista vrsta i cilj) samo dobije novi interval i trajanje.
+- Uz svako mjerenje sprema se i vrsta veze (žična / Wi-Fi s nazivom mreže i jačinom signala) i IP adresa. Neuspjela mjerenja (npr. nema interneta) također se spremaju.
+- **Osvježi** preuzima nove rezultate s računala na server (`meshcentral-data/meshmaster-speedtest/`); **Graf** prikazuje brzinu i ping kroz vrijeme (24 h, 3, 7, 30 dana ili sve), **CSV** sva mjerenja za Excel.
+- **Zaustavi** (jedan test ili sve) briše zakazani zadatak, a rezultati ostaju. **Obriši** briše rezultate na serveru odmah, a na računalu odmah ili kad se spoji. Rezultati se ne brišu sami. Kad svi testovi isteknu, računalo samo ukloni zakazani zadatak.
+- Offline računala dobiju postavke kad se spoje.
+- Prije pokretanja prikazuje se procjena prometa. Ookla test troši onoliko koliko veza može (pri 100/100 Mbit/s oko 250 MB po mjerenju).
+
+**Na računalu**: `C:\ProgramData\MeshMaster\speedtest\` (pristup samo SYSTEM i Administratori): `runner.ps1`, `config.json`, `results.jsonl`, `runner.log`, `bin\speedtest.exe`. Potreban je PowerShell 3.0 ili noviji.
+
+**Ookla Speedtest CLI** se instalira preko wingeta (`Ookla.Speedtest.CLI`). Ako to ne uspije (npr. na Windows Serveru bez wingeta), računalo ga preuzima s MeshCentral servera: u tabu Speedtest učitajte *Speedtest CLI* za Windows (.zip ili speedtest.exe) sa stranice speedtest.net/apps/cli. Sprema se u `meshcentral-data/meshmaster-speedtest/speedtest.exe`. Plugin pri pokretanju prihvaća Ooklinu licencu (`--accept-license --accept-gdpr`); Ookla CLI se koristi prema Ooklinim uvjetima korištenja.
+
+**Na MeshCentral serveru** plugin dodaje adrese `https://<server>/meshmaster-speedtest/` (`ping`, `down`, `up`, `speedtest.exe`) za računala, zaštićene ključem koji dobiju samo računala na kojima je speedtest postavljen (najviše 4 testa „Mesh server“ istovremeno), i `tool` za učitavanje speedtest.exe (samo prijavljeni site administrator). Adresu servera kako je vide računala upišite u polje *Adresa MeshCentral servera* (zadano je adresa kojom ste otvorili MeshCentral). Za test „Mesh server“ računala prihvaćaju i samopotpisani certifikat MeshCentral servera. Ako je ispred MeshCentrala reverse proxy (npr. nginx), on mora dopustiti upload od 25 MB (`client_max_body_size`).
+
 ## Pojedinačni uređaj
 
 Uz to, **site administratori** imaju polje *Prilagođena skripta* za pokretanje proizvoljne PowerShell / cmd / sh / bash skripte i pregled stdout/stderr i izlaznog koda.

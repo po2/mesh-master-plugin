@@ -127,6 +127,7 @@ module.exports.meshmaster = function (parent) {
     obj.server_startup = function () {
         log('started, tasks: ' + Object.keys(tasks).join(', '));
         getBulk();
+        getSpeedtest();
     };
 
     // server_startup can run more than once (plugin re-init), so create the bulk manager lazily, once.
@@ -151,7 +152,16 @@ module.exports.meshmaster = function (parent) {
 
     // An agent finished starting its core: run bulk jobs that were waiting for it.
     obj.hook_agentCoreIsStable = function (agent) {
-        if (agent && agent.dbNodeKey) getBulk().agentConnected(agent.dbNodeKey);
+        if (agent && agent.dbNodeKey) { getBulk().agentConnected(agent.dbNodeKey); getSpeedtest().agentConnected(agent.dbNodeKey); }
+    };
+
+    // Speedtest (lib/speedtest.js): its own HTTP endpoints for the computers (download/upload test, speedtest.exe)
+    function getSpeedtest() {
+        if (obj.speedtest == null) obj.speedtest = require('./lib/speedtest.js')(obj);
+        return obj.speedtest;
+    }
+    obj.hook_setupHttpHandlers = function (webserver) {
+        try { getSpeedtest().setupHttp(webserver); } catch (ex) { console.log('meshmaster: speedtest HTTP setup failed: ' + ex); }
     };
 
     // Admin page (My Server -> Plugins -> Mesh Master): bulk runs + CSV.
@@ -163,9 +173,13 @@ module.exports.meshmaster = function (parent) {
     }
     obj.handleAdminReq = function (req, res, user) {
         if ((req.query.page === 'serials') || (req.query.api === 'serials')) { getSerials().handleGet(req, res, user); return; }
+        if ((req.query.page === 'speedtest') || (/^st/.test(req.query.api || ''))) { getSpeedtest().handleGet(req, res, user); return; }
         getBulk().handleGet(req, res, user);
     };
-    obj.handleAdminPostReq = function (req, res, user) { getBulk().handlePost(req, res, user); };
+    obj.handleAdminPostReq = function (req, res, user) {
+        if (getSpeedtest().handlePost(req, res, user)) return;
+        getBulk().handlePost(req, res, user);
+    };
 
     function handleUserRequest(command, user, webserver) {
         // "user" is the meshuser.js session object: has .user, .domain, .ws
@@ -283,7 +297,7 @@ module.exports.meshmaster = function (parent) {
         var tab = null;
         try { tab = window.sessionStorage.getItem('meshmasterTab'); } catch (ex) { }
         // Admins land on the tab they used last (the pages store it), other users on the serial numbers
-        var url = '/pluginadmin.ashx?pin=meshmaster' + ((isAdmin && (tab != 'serials')) ? '' : '&page=serials');
+        var url = '/pluginadmin.ashx?pin=meshmaster' + ((!isAdmin || (tab == 'serials')) ? '&page=serials' : ((tab == 'speedtest') ? '&page=speedtest' : ''));
         var frame = document.getElementById('p43iframe');
         if ((frame == null) || (typeof go != 'function')) { window.open(url); return; }
         window.meshmasterPanel = true;

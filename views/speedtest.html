@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+<meta charset="utf-8" />
+<title>Mesh Master – Speedtest</title>
+<style>
+    body { font-family: Arial, Helvetica, sans-serif; font-size: 13px; margin: 8px; color: #222; background: #fff; }
+    .sec { border: 1px solid #bbb; border-radius: 4px; padding: 10px; margin-bottom: 12px; }
+    .sec > b:first-child { font-size: 14px; }
+    label { margin-right: 12px; }
+    table { border-collapse: collapse; width: 100%; margin: 6px 0; }
+    th, td { border: 1px solid #ccc; padding: 4px 6px; text-align: left; vertical-align: top; }
+    th { background: #eee; }
+    .muted { color: #777; }
+    .err { color: #c00; }
+    .ok { color: #070; }
+    .warn { color: #a60; }
+    .run { color: #06c; }
+    .on { color: #090; }
+    .off { color: #aaa; }
+    .row { margin: 6px 0; }
+    a { color: #036; cursor: pointer; }
+    button, input[type=button] { cursor: pointer; }
+    tr.sel { background: #fff8d0; }
+    .tabs { display: flex; border-bottom: 2px solid #036; margin: 0 0 12px; }
+    .tabs a { padding: 7px 16px; margin-right: 3px; background: #e6e9ee; color: #036; text-decoration: none; border: 1px solid #c5cbd4; border-bottom: none; border-radius: 5px 5px 0 0; font-weight: bold; }
+    .tabs a.on { background: #036; color: #fff; border-color: #036; cursor: default; }
+    .tabs a:not(.on):hover { background: #d5dbe4; }
+    #pcs { max-height: 190px; overflow: auto; border: 1px solid #ccc; padding: 4px 6px; margin: 4px 0; columns: 3 240px; }
+    #pcs label { display: block; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #tests td { vertical-align: middle; }
+    #tests input[type=text] { width: 260px; }
+    .test { white-space: nowrap; }
+    .chart { position: relative; margin: 6px 0 14px; }
+    .chart svg { display: block; width: 100%; }
+    .tip { position: absolute; pointer-events: none; background: rgba(255,255,255,.96); border: 1px solid #999; border-radius: 3px; padding: 4px 6px; font-size: 12px; white-space: nowrap; display: none; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+    .legend span { display: inline-block; margin-right: 14px; white-space: nowrap; }
+    .legend i { display: inline-block; width: 18px; height: 0; border-top: 3px solid; vertical-align: middle; margin-right: 4px; }
+</style>
+</head>
+<body>
+<div class="tabs"><a href="pluginadmin.ashx?pin=meshmaster">Pokretanje na više računala</a><a href="pluginadmin.ashx?pin=meshmaster&amp;page=serials">Serijski brojevi računala</a><a class="on">Speedtest</a></div>
+
+<div class="sec">
+    <b>Novi speedtest</b> <span class="muted">(samo Windows računala; testovi se izvršavaju na samom računalu iz Task Schedulera i rezultati se spremaju na njemu)</span>
+    <div class="row">Grupa: <select id="grp" onchange="renderPcs()"><option value="*">Sve grupe</option></select>
+        &nbsp; <a onclick="checkAll(true)">označi sve</a> · <a onclick="checkAll(false)">ništa</a> &nbsp; <span id="pcCount" class="muted"></span></div>
+    <div id="pcs" class="muted">Učitavam...</div>
+
+    <table id="tests"></table>
+    <div class="row"><input type="button" value="+ Dodaj test" onclick="addTest()" /></div>
+    <div class="row"><label>Adresa MeshCentral servera (za test „Mesh server“ i preuzimanje speedtest.exe): <input id="meshUrl" type="text" size="50" /></label></div>
+    <div class="row muted" id="estimate"></div>
+    <div class="row"><input type="button" value="Pokreni na odabranim računalima" onclick="schedule()" /> <span id="msg"></span></div>
+</div>
+
+<div class="sec">
+    <b>Računala sa speedtestom</b> &nbsp; <a onclick="refreshAll()">Osvježi rezultate (sva online računala)</a> · <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;id=all">CSV svih računala</a> <span id="msg2"></span>
+    <table id="list"></table>
+</div>
+
+<div class="sec" id="graphBox" style="display:none">
+    <b id="gTitle"></b> &nbsp;
+    <select id="range" onchange="drawGraph()"><option value="1">zadnja 24 sata</option><option value="3">zadnja 3 dana</option><option value="7" selected>zadnjih 7 dana</option><option value="30">zadnjih 30 dana</option><option value="0">sve</option></select>
+    &nbsp; <a id="gCsv">CSV</a> · <a onclick="closeGraph()">zatvori</a>
+    <div class="legend" id="legend"></div>
+    <div class="chart" id="speedChart"></div>
+    <div class="chart" id="pingChart"></div>
+    <div id="gNote" class="muted"></div>
+</div>
+
+<div class="sec">
+    <b>Ookla speedtest.exe</b> <span id="tool" class="muted"></span>
+    <div class="row muted">Za test „Ookla speedtest.net“ računalo prvo pokuša instalirati Ookla Speedtest CLI preko wingeta. Ako to ne uspije, preuzima ga s MeshCentral servera: preuzmite „Speedtest CLI“ za Windows (.zip) sa stranice speedtest.net/apps/cli i učitajte ga ovdje (može .zip ili speedtest.exe). Ookla CLI se koristi prema Ooklinim uvjetima korištenja.</div>
+    <div class="row"><input id="toolFile" type="file" accept=".zip,.exe" /> <input type="button" value="Učitaj na server" onclick="uploadTool()" /> <span id="toolMsg"></span></div>
+</div>
+
+<script>
+"use strict";
+function panelTitle() { try { if (window.top !== window) { var t = window.top.document.getElementById('p43title'); if (t) t.textContent = 'Mesh Master'; } } catch (ex) { } }
+panelTitle();
+try { window.sessionStorage.setItem('meshmasterTab', 'speedtest'); } catch (ex) { }
+var BASE = 'pluginadmin.ashx?pin=meshmaster';
+var pcs = [], checked = {}, data = { nodes: [] }, graph = null, pollTimer = null;
+var COLORS = ['#1f6fb4', '#2ca02c', '#9467bd', '#ff7f0e', '#8c564b', '#17becf', '#e377c2', '#7f7f7f', '#bcbd22', '#0b3d6b'];
+var TYPES = [['ookla', 'Ookla speedtest.net'], ['mesh', 'Mesh server'], ['ping', 'Ping'], ['httpdown', 'HTTP download'], ['httpup', 'HTTP upload']];
+var OP = { running: 'u tijeku', queued: 'čeka spajanje', done: 'gotovo', error: 'greška' };
+
+function esc(s) { if (s == null) return ''; return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+function fmt(t) { return t ? new Date(t).toLocaleString('hr-HR') : ''; }
+function fmtDate(t) { return t ? new Date(t).toLocaleDateString('hr-HR') : ''; }
+function n1(v) { return (v == null) ? '–' : (Math.round(v * 10) / 10).toLocaleString('hr-HR'); }
+function get(api, extra) { return fetch(BASE + '&api=' + api + (extra || ''), { credentials: 'same-origin' }).then(function (r) { return r.json(); }); }
+function post(params) {
+    return fetch(BASE, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-MeshMaster': '1' }, body: new URLSearchParams(params).toString() })
+        .then(function (r) { return r.json(); });
+}
+function label(t) {
+    switch (t.type) {
+        case 'ookla': return 'Ookla speedtest.net' + (t.serverId ? ' (server ' + t.serverId + ')' : '');
+        case 'mesh': return 'Mesh server (' + t.size + ' MB)';
+        case 'ping': return 'Ping ' + t.target;
+        case 'httpdown': return 'HTTP download ' + t.url;
+        case 'httpup': return 'HTTP upload ' + t.url;
+    }
+    return t.type;
+}
+
+// ------------------------------------------------------------------ new speedtest form
+
+function loadPcs() {
+    get('stnodes').then(function (d) {
+        pcs = d.nodes || [];
+        var g = {}, h = '<option value="*">Sve grupe</option>';
+        pcs.forEach(function (p) { if (!g[p.meshid]) { g[p.meshid] = 1; h += '<option value="' + esc(p.meshid) + '">' + esc(p.mesh) + '</option>'; } });
+        document.getElementById('grp').innerHTML = h;
+        renderPcs();
+    });
+}
+function shownPcs() { var g = document.getElementById('grp').value; return pcs.filter(function (p) { return g == '*' || p.meshid == g; }); }
+function renderPcs() {
+    var list = shownPcs(), h = '';
+    list.forEach(function (p) {
+        h += '<label title="' + esc(p.mesh) + '"><input type="checkbox" ' + (checked[p.id] ? 'checked ' : '') + 'onchange="checked[\'' + p.id + '\']=this.checked;estimate()" /> <span class="' + (p.online ? 'on' : 'off') + '">●</span> ' + esc(p.name) + '</label>';
+    });
+    document.getElementById('pcs').innerHTML = h || 'Nema Windows računala na kojima smijete pokretati naredbe.';
+    document.getElementById('pcs').className = h ? '' : 'muted';
+    estimate();
+}
+function checkAll(v) { shownPcs().forEach(function (p) { checked[p.id] = v; }); renderPcs(); }
+function selectedPcs() { return pcs.filter(function (p) { return checked[p.id]; }); }
+
+var testSeq = 0;
+function addTest(type) {
+    var id = 't' + (++testSeq), iv = '';
+    for (var m = 5; m <= 60; m += 5) iv += '<option' + (m == 15 ? ' selected' : '') + '>' + m + '</option>';
+    var tr = document.createElement('tr');
+    tr.id = id;
+    var types = TYPES.map(function (t) { return '<option value="' + t[0] + '"' + (t[0] == (type || 'ookla') ? ' selected' : '') + '>' + t[1] + '</option>'; }).join('');
+    tr.innerHTML = '<td><select class="type" onchange="testType(\'' + id + '\')">' + types + '</select></td><td class="params"></td>'
+        + '<td class="test">svakih <select class="interval" onchange="estimate()">' + iv + '</select> min</td>'
+        + '<td class="test">kroz <input class="days" type="number" min="1" max="30" value="7" style="width:50px" oninput="estimate()" /> dana</td>'
+        + '<td><a onclick="removeTest(\'' + id + '\')" title="Ukloni">✕</a></td>';
+    document.getElementById('tests').appendChild(tr);
+    testType(id);
+}
+function removeTest(id) { var tr = document.getElementById(id); tr.parentNode.removeChild(tr); estimate(); }
+function sizes(list, sel) { return list.map(function (s) { return '<option value="' + s + '"' + (s == sel ? ' selected' : '') + '>' + s + ' MB</option>'; }).join(''); }
+function testType(id) {
+    var tr = document.getElementById(id), t = tr.querySelector('.type').value, h = '';
+    switch (t) {
+        case 'ookla': h = 'ID servera: <input class="serverId" type="text" style="width:80px" placeholder="automatski" /> <span class="muted">prazno = najbliži server</span>'; break;
+        case 'mesh': h = 'veličina: <select class="size" onchange="estimate()">' + sizes([1, 5, 10, 25], 10) + '</select> <span class="muted">download + upload prema MeshCentral serveru</span>'; break;
+        case 'ping': h = 'adresa: <input class="target" type="text" style="width:160px" value="8.8.8.8" /> broj pingova: <input class="count" type="number" min="4" max="30" value="10" style="width:50px" />'; break;
+        case 'httpdown': h = 'URL datoteke: <input class="url" type="text" placeholder="https://..." /> najviše <select class="size" onchange="estimate()">' + sizes([1, 5, 10, 25, 50, 100], 25) + '</select>'; break;
+        case 'httpup': h = 'URL (prima POST): <input class="url" type="text" placeholder="https://..." /> veličina <select class="size" onchange="estimate()">' + sizes([1, 5, 10, 25], 10) + '</select>'; break;
+    }
+    tr.querySelector('.params').innerHTML = h;
+    estimate();
+}
+function readTests() {
+    var out = [];
+    var rows = document.querySelectorAll('#tests tr');
+    for (var i = 0; i < rows.length; i++) {
+        var r = rows[i], v = function (c) { var e = r.querySelector('.' + c); return e ? e.value : undefined; };
+        out.push({ type: v('type'), interval: v('interval'), days: v('days'), serverId: v('serverId'), size: v('size'), target: v('target'), count: v('count'), url: v('url') });
+    }
+    return out;
+}
+function estimate() {
+    var tests = readTests(), pcsN = selectedPcs().length, mb = 0, runs = 0, ookla = 0, h;
+    document.getElementById('pcCount').textContent = 'odabrano: ' + pcsN;
+    tests.forEach(function (t) {
+        var n = Math.floor((parseInt(t.days, 10) || 0) * 1440 / (parseInt(t.interval, 10) || 15));
+        runs += n;
+        var s = parseInt(t.size, 10) || 0;
+        if (t.type == 'mesh') mb += n * 2 * s; else if (t.type == 'httpdown' || t.type == 'httpup') mb += n * s; else if (t.type == 'ookla') ookla += n;
+    });
+    if (tests.length == 0) { document.getElementById('estimate').innerHTML = ''; return; }
+    h = 'Po računalu: ' + runs.toLocaleString('hr-HR') + ' mjerenja';
+    if (mb) h += ', promet testova ≈ ' + (mb / 1024).toLocaleString('hr-HR', { maximumFractionDigits: 1 }) + ' GB';
+    if (ookla) h += '; Ookla: ' + ookla.toLocaleString('hr-HR') + ' mjerenja, promet ovisi o brzini veze (pri 100/100 Mbit/s oko 250 MB po mjerenju ≈ ' + Math.round(ookla * 250 / 1024).toLocaleString('hr-HR') + ' GB)';
+    if (mb && document.getElementById('meshUrl').value && tests.some(function (t) { return t.type == 'mesh'; })) h += '. Test „Mesh server“ opterećuje i vezu MeshCentral servera.';
+    document.getElementById('estimate').innerHTML = h;
+}
+function schedule() {
+    var msg = document.getElementById('msg'), sel = selectedPcs(), tests = readTests();
+    if (sel.length == 0) { msg.innerHTML = '<span class="err">Odaberite računala.</span>'; return; }
+    if (tests.length == 0) { msg.innerHTML = '<span class="err">Dodajte barem jedan test.</span>'; return; }
+    if (!confirm('Zakazati ' + tests.length + ' test(ova) na ' + sel.length + ' računala?')) return;
+    msg.innerHTML = 'Pokrećem...';
+    post({ api: 'stschedule', nodeids: sel.map(function (p) { return p.id; }).join(','), tests: JSON.stringify(tests), meshUrl: document.getElementById('meshUrl').value.trim() }).then(function (r) {
+        if (r.error) { msg.innerHTML = '<span class="err">' + esc(r.error) + '</span>'; return; }
+        var h = '<span class="ok">Postavlja se na ' + r.started + ' računala' + (r.queued ? ', ' + r.queued + ' čeka da se spoje' : '') + '.</span>';
+        if (r.errors && r.errors.length) h += ' <span class="err">' + esc(r.errors.join('; ')) + '</span>';
+        msg.innerHTML = h;
+        refresh();
+    });
+}
+
+// ------------------------------------------------------------------ list of computers
+
+function lastText(r) {
+    if (!r) return '<span class="muted">još nema</span>';
+    var h = fmt(r.t) + '<br />';
+    if (r.ok === false) return h + '<span class="err">' + esc(r.err || 'greška') + '</span>';
+    var parts = [];
+    if (r.down != null) parts.push('↓ ' + n1(r.down));
+    if (r.up != null) parts.push('↑ ' + n1(r.up));
+    if (parts.length) parts[parts.length - 1] += ' Mbit/s';
+    if (r.ping != null) parts.push('ping ' + n1(r.ping) + ' ms');
+    return h + parts.join(' · ');
+}
+function refresh() {
+    return get('st').then(function (d) {
+        data = d;
+        var mu = document.getElementById('meshUrl');
+        if (!mu.value) mu.value = d.meshUrl || new URL('meshmaster-speedtest/', location.href).href;
+        document.getElementById('tool').innerHTML = d.tool ? '– na serveru: ' + Math.round(d.tool.size / 1024) + ' KB, učitan ' + fmt(d.tool.time) : '– nije učitan na server';
+        var now = Date.now(), busy = false;
+        var h = '<tr><th>Računalo</th><th>Grupa</th><th>Testovi</th><th>Zadnje mjerenje</th><th>Mjerenja</th><th>Stanje</th><th>Akcije</th></tr>';
+        if (d.nodes.length == 0) h += '<tr><td colspan="7" class="muted">Speedtest još nije pokrenut ni na jednom računalu.</td></tr>';
+        d.nodes.sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'hr', { sensitivity: 'base' }); });
+        d.nodes.forEach(function (n) {
+            var tests = '';
+            (n.tests || []).forEach(function (t) {
+                var exp = Date.parse(t.until) <= now;
+                tests += '<div class="test' + (exp ? ' muted' : '') + '">' + esc(label(t)) + ' · ' + t.interval + ' min · ' + (exp ? 'završio ' : 'do ') + esc(fmt(t.until))
+                    + (exp ? '' : ' · <a onclick="stopTest(\'' + n.id + '\',\'' + esc(t.id) + '\')" title="Zaustavi ovaj test">zaustavi</a>') + '</div>';
+            });
+            if (!tests) tests = '<span class="muted">nema</span>';
+            var st = '';
+            if (n.op) {
+                var cls = n.op.status == 'error' ? 'err' : (n.op.status == 'done' ? 'ok' : 'run');
+                st += '<span class="' + cls + '">' + esc(n.op.label) + ': ' + (OP[n.op.status] || n.op.status) + '</span>';
+                if (n.op.error) st += '<br /><span class="' + (n.op.status == 'queued' ? 'muted' : 'err') + '">' + esc(n.op.error) + '</span>';
+                (n.op.warnings || []).forEach(function (w) { st += '<br /><span class="warn">' + esc(w) + '</span>'; });
+                if (n.op.status == 'running') busy = true;
+            }
+            if (n.task) st += '<br /><span class="muted">Zakazani zadatak: ' + (n.task.exists ? (n.task.nextRun ? 'sljedeće ' + fmt(n.task.nextRun) : 'postoji') : 'nema') + '</span>';
+            var last = n.cachedLast || n.remoteLast;
+            if (n.remoteLast && (!n.cachedLast || n.remoteLast.t > n.cachedLast.t)) last = n.remoteLast;
+            var cnt = n.cached + (n.remoteCount != null && n.remoteCount != n.cached ? ' <span class="muted">(na računalu ' + n.remoteCount + ')</span>' : '')
+                + (n.fetched ? '<br /><span class="muted">preuzeto ' + fmt(n.fetched) + '</span>' : '');
+            h += '<tr' + (graph && graph.id == n.id ? ' class="sel"' : '') + '><td><span class="' + (n.online ? 'on' : 'off') + '" title="' + (n.online ? 'Online' : 'Offline') + '">●</span> ' + esc(n.name) + '</td><td>' + esc(n.mesh) + '</td><td>' + tests + '</td><td>' + lastText(last) + '</td><td>' + cnt + '</td><td>' + st + '</td><td>'
+                + '<a onclick="refreshOne(\'' + n.id + '\')">Osvježi</a> · <a onclick="openGraph(\'' + n.id + '\')">Graf</a> · <a href="' + BASE + '&api=stcsv&id=' + encodeURIComponent(n.id) + '">CSV</a>'
+                + ' · <a onclick="stopAll(\'' + n.id + '\')">Zaustavi sve</a> · <a onclick="del(\'' + n.id + '\')">Obriši</a></td></tr>';
+        });
+        document.getElementById('list').innerHTML = h;
+        clearTimeout(pollTimer);
+        pollTimer = setTimeout(refresh, busy ? 3000 : 20000);
+        return busy;
+    });
+}
+function act(params, done) {
+    var m = document.getElementById('msg2');
+    post(params).then(function (r) {
+        m.innerHTML = r.error ? ' <span class="err">' + esc(r.error) + '</span>' : (r.errors && r.errors.length ? ' <span class="err">' + esc(r.errors.join('; ')) + '</span>' : '');
+        refresh();
+        if (done) done(r);
+    });
+}
+function refreshOne(id) { act({ api: 'strefresh', id: id }, function () { waitGraph(id); }); }
+function refreshAll() { act({ api: 'strefresh', id: 'all' }); }
+function stopTest(id, testId) { if (confirm('Zaustaviti ovaj test? Rezultati ostaju.')) act({ api: 'ststop', id: id, testIds: testId }); }
+function stopAll(id) { if (confirm('Zaustaviti sve testove na ovom računalu? Rezultati ostaju na računalu i na serveru.')) act({ api: 'ststop', id: id }); }
+function del(id) {
+    if (!confirm('Zaustaviti testove i OBRISATI sve rezultate (na serveru i na računalu)? Ovo se ne može poništiti.')) return;
+    if (graph && graph.id == id) closeGraph();
+    act({ api: 'ststop', id: id, deleteData: '1' });
+}
+
+// ------------------------------------------------------------------ upload speedtest.exe
+
+function uploadTool() {
+    var f = document.getElementById('toolFile').files[0], m = document.getElementById('toolMsg');
+    if (!f) { m.innerHTML = '<span class="err">Odaberite datoteku.</span>'; return; }
+    m.innerHTML = 'Učitavam...';
+    fetch('meshmaster-speedtest/tool', { method: 'POST', credentials: 'same-origin', headers: { 'X-MeshMaster': '1', 'Content-Type': 'application/octet-stream' }, body: f })
+        .then(function (r) { return r.json().catch(function () { return { error: 'HTTP ' + r.status }; }); })
+        .then(function (r) { m.innerHTML = r.error ? '<span class="err">' + esc(r.error) + '</span>' : '<span class="ok">Učitano (' + Math.round(r.size / 1024) + ' KB).</span>'; refresh(); })
+        .catch(function (e) { m.innerHTML = '<span class="err">' + esc(e) + '</span>'; });
+}
+
+// ------------------------------------------------------------------ graph
+
+function openGraph(id) {
+    get('strows', '&id=' + encodeURIComponent(id)).then(function (d) {
+        if (d.error) { document.getElementById('msg2').innerHTML = ' <span class="err">' + esc(d.error) + '</span>'; return; }
+        graph = { id: id, d: d };
+        document.getElementById('graphBox').style.display = '';
+        document.getElementById('gTitle').textContent = 'Graf – ' + d.name;
+        document.getElementById('gCsv').href = BASE + '&api=stcsv&id=' + encodeURIComponent(id);
+        drawGraph();
+        refresh();
+        document.getElementById('graphBox').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+}
+function closeGraph() { graph = null; document.getElementById('graphBox').style.display = 'none'; refresh(); }
+// after "Osvježi": redraw the open graph once the new results are on the server
+function waitGraph(id) {
+    if (!graph || graph.id != id) return;
+    var tries = 0, t = setInterval(function () {
+        var n = data.nodes.find(function (x) { return x.id == id; });
+        if (++tries > 100 || !n || !n.op || n.op.status != 'running') { clearInterval(t); if (graph && graph.id == id) openGraph(id); }
+    }, 1500);
+}
+
+// series of one test: rows [t, id, ok, down, up, ping, jit, loss, err, type]
+function buildSeries(d, from) {
+    var tests = {}, order = [];
+    d.tests.forEach(function (t) { tests[t.id] = t; });
+    var by = {};
+    d.rows.forEach(function (r) {
+        if (r[0] < from) return;
+        if (!by[r[1]]) { by[r[1]] = []; order.push(r[1]); }
+        by[r[1]].push(r);
+    });
+    return order.map(function (id, i) {
+        var t = tests[id], rows = by[id];
+        rows.sort(function (a, b) { return a[0] - b[0]; });
+        var lbl = t ? t.label : ({ ookla: 'Ookla', mesh: 'Mesh server', ping: 'Ping', httpdown: 'HTTP download', httpup: 'HTTP upload' }[rows[0][9]] || rows[0][9]) + ' (završen)';
+        return { id: id, label: lbl, color: COLORS[i % COLORS.length], interval: (t && t.interval) || 60, rows: rows };
+    });
+}
+
+function drawGraph() {
+    if (!graph) return;
+    var days = parseInt(document.getElementById('range').value, 10), now = Date.now();
+    var from = days ? now - days * 86400000 : 0;
+    var series = buildSeries(graph.d, from);
+    var lg = '';
+    series.forEach(function (s) {
+        var hasUp = s.rows.some(function (r) { return r[4] != null; }), hasDown = s.rows.some(function (r) { return r[3] != null; });
+        lg += '<span><i style="border-color:' + s.color + '"></i>' + esc(s.label) + (hasDown && hasUp ? ' <span class="muted">(puna crta download, isprekidana upload)</span>' : '') + '</span>';
+    });
+    document.getElementById('legend').innerHTML = lg + (series.length ? '<span><i style="border-color:#d62728;border-top-width:6px;width:4px"></i>neuspjelo mjerenje</span>' : '');
+    if (series.length == 0) {
+        document.getElementById('speedChart').innerHTML = '<div class="muted">Nema mjerenja u odabranom razdoblju. Kliknite „Osvježi“ kod računala da se preuzmu novi rezultati.</div>';
+        document.getElementById('pingChart').innerHTML = ''; document.getElementById('gNote').textContent = ''; return;
+    }
+    var tmin = from || Math.min.apply(null, series.map(function (s) { return s.rows[0][0]; }));
+    var tmax = Math.max(now, tmin + 3600000);
+    if (!days) tmax = Math.max.apply(null, series.map(function (s) { return s.rows[s.rows.length - 1][0]; })) + 60000;
+    var speed = [], ping = [], fails = [];
+    series.forEach(function (s) {
+        var down = [], up = [], p = [];
+        s.rows.forEach(function (r) {
+            if (r[2] === 0) fails.push({ t: r[0], s: s, err: r[8] });
+            if (r[3] != null) down.push([r[0], r[3]]);
+            if (r[4] != null) up.push([r[0], r[4]]);
+            if (r[5] != null) p.push([r[0], r[5], r[6], r[7]]);
+        });
+        if (down.length) speed.push({ s: s, pts: down, dash: false, name: 'download' });
+        if (up.length) speed.push({ s: s, pts: up, dash: true, name: 'upload' });
+        if (p.length) ping.push({ s: s, pts: p, dash: false, name: 'ping' });
+    });
+    chart('speedChart', 'Brzina (Mbit/s)', speed, fails, tmin, tmax, ' Mbit/s');
+    chart('pingChart', 'Ping (ms)', ping, [], tmin, tmax, ' ms');
+    var total = series.reduce(function (a, s) { return a + s.rows.length; }, 0);
+    document.getElementById('gNote').textContent = total + ' mjerenja u prikazu, od toga neuspjelih: ' + fails.length + '. Prikazani su rezultati preuzeti na server – za najnovije kliknite „Osvježi“.';
+}
+
+function niceMax(v) { if (!(v > 0)) return 1; var p = Math.pow(10, Math.floor(Math.log10(v))), m = v / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p; }
+function tLabel(t, span) {
+    var d = new Date(t), hm = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    if (span <= 2 * 86400000) return hm;
+    return d.getDate() + '.' + (d.getMonth() + 1) + '.' + (span <= 8 * 86400000 ? ' ' + hm : '');
+}
+
+function chart(elId, title, lines, fails, tmin, tmax, unit) {
+    var el = document.getElementById(elId);
+    if (lines.length == 0 && fails.length == 0) { el.innerHTML = ''; return; }
+    var W = Math.max(el.clientWidth || 900, 400), H = 240, L = 52, R = 12, T = 22, B = 26, pw = W - L - R, ph = H - T - B;
+    var vmax = 0;
+    lines.forEach(function (l) { l.pts.forEach(function (p) { if (p[1] > vmax) vmax = p[1]; }); });
+    vmax = niceMax(vmax * 1.05);
+    var X = function (t) { return L + (t - tmin) / (tmax - tmin) * pw; }, Y = function (v) { return T + ph - v / vmax * ph; };
+    var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" style="font-size:11px;font-family:Arial">';
+    s += '<text x="' + L + '" y="14" font-weight="bold" fill="#333">' + esc(title) + '</text>';
+    for (var i = 0; i <= 5; i++) {
+        var v = vmax * i / 5, y = Y(v);
+        s += '<line x1="' + L + '" x2="' + (L + pw) + '" y1="' + y + '" y2="' + y + '" stroke="#e3e3e3" />';
+        s += '<text x="' + (L - 4) + '" y="' + (y + 4) + '" text-anchor="end" fill="#666">' + (Math.round(v * 10) / 10).toLocaleString('hr-HR') + '</text>';
+    }
+    var span = tmax - tmin, nt = Math.max(2, Math.floor(pw / 110));
+    for (var k = 0; k <= nt; k++) {
+        var t = tmin + span * k / nt, x = X(t);
+        s += '<line x1="' + x + '" x2="' + x + '" y1="' + T + '" y2="' + (T + ph) + '" stroke="#f0f0f0" />';
+        s += '<text x="' + x + '" y="' + (H - 8) + '" text-anchor="' + (k == 0 ? 'start' : k == nt ? 'end' : 'middle') + '" fill="#666">' + tLabel(t, span) + '</text>';
+    }
+    s += '<rect x="' + L + '" y="' + T + '" width="' + pw + '" height="' + ph + '" fill="none" stroke="#bbb" />';
+    lines.forEach(function (l) {
+        // a gap longer than 2.5 intervals (computer off, no measurement) breaks the line
+        var gap = l.s.interval * 60000 * 2.5, d = '', prev = null;
+        l.pts.forEach(function (p) {
+            d += ((prev == null || p[0] - prev > gap) ? 'M' : 'L') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1) + ' ';
+            prev = p[0];
+        });
+        s += '<path d="' + d + '" fill="none" stroke="' + l.s.color + '" stroke-width="1.6"' + (l.dash ? ' stroke-dasharray="5 3"' : '') + ' />';
+        if (l.pts.length < 60) l.pts.forEach(function (p) { s += '<circle cx="' + X(p[0]).toFixed(1) + '" cy="' + Y(p[1]).toFixed(1) + '" r="2.2" fill="' + l.s.color + '" />'; });
+    });
+    fails.forEach(function (f) { s += '<rect x="' + (X(f.t) - 1.5).toFixed(1) + '" y="' + (T + ph - 10) + '" width="3" height="10" fill="#d62728" />'; });
+    s += '<line class="cursor" x1="0" x2="0" y1="' + T + '" y2="' + (T + ph) + '" stroke="#888" stroke-dasharray="3 3" style="display:none" />';
+    s += '<rect class="hit" x="' + L + '" y="' + T + '" width="' + pw + '" height="' + ph + '" fill="transparent" /></svg><div class="tip"></div>';
+    el.innerHTML = s;
+    var svg = el.querySelector('svg'), tip = el.querySelector('.tip'), cur = el.querySelector('.cursor');
+    // tooltip: the values nearest to the mouse position
+    svg.addEventListener('mousemove', function (e) {
+        var r = svg.getBoundingClientRect(), mx = (e.clientX - r.left) * W / r.width;
+        if (mx < L || mx > L + pw) { tip.style.display = 'none'; cur.style.display = 'none'; return; }
+        var t = tmin + (mx - L) / pw * span, h = '', best = null;
+        lines.forEach(function (l) {
+            var p = nearest(l.pts, t);
+            if (p && Math.abs(p[0] - t) <= Math.max(l.s.interval * 60000 * 0.75, span / pw * 6)) {
+                if (best == null || Math.abs(p[0] - t) < Math.abs(best - t)) best = p[0];
+                h += '<div><span style="color:' + l.s.color + '">■</span> ' + esc(l.s.label) + (l.name != 'ping' ? ' ' + l.name : '') + ': <b>' + n1(p[1]) + unit + '</b>'
+                    + (l.name == 'ping' && p[2] != null ? ' · jitter ' + n1(p[2]) + ' ms' : '') + (l.name == 'ping' && p[3] != null ? ' · gubitak ' + n1(p[3]) + ' %' : '') + '</div>';
+            }
+        });
+        fails.forEach(function (f) { if (Math.abs(f.t - t) <= span / pw * 4) { if (best == null) best = f.t; h += '<div class="err">✕ ' + esc(f.s.label) + ': ' + esc(f.err || 'greška') + '</div>'; } });
+        if (!h) { tip.style.display = 'none'; cur.style.display = 'none'; return; }
+        tip.innerHTML = '<div class="muted">' + fmt(best) + '</div>' + h;
+        tip.style.display = 'block';
+        var px = (X(best) * r.width / W);
+        cur.setAttribute('x1', X(best)); cur.setAttribute('x2', X(best)); cur.style.display = '';
+        var left = px + 12; if (left + tip.offsetWidth > r.width) left = px - tip.offsetWidth - 12;
+        tip.style.left = Math.max(0, left) + 'px'; tip.style.top = '24px';
+    });
+    svg.addEventListener('mouseleave', function () { tip.style.display = 'none'; cur.style.display = 'none'; });
+}
+function nearest(pts, t) {
+    var lo = 0, hi = pts.length - 1;
+    if (hi < 0) return null;
+    while (hi - lo > 1) { var mid = (lo + hi) >> 1; if (pts[mid][0] < t) lo = mid; else hi = mid; }
+    return Math.abs(pts[lo][0] - t) <= Math.abs(pts[hi][0] - t) ? pts[lo] : pts[hi];
+}
+window.addEventListener('resize', function () { if (graph) drawGraph(); });
+
+addTest('ookla');
+loadPcs();
+refresh();
+</script>
+</body>
+</html>

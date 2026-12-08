@@ -1,10 +1,10 @@
 {
   "name": "meshcentral-meshmaster",
-  "version": "0.5.3",
+  "version": "0.6.0",
   "private": true,
   "description": "MeshCentral plugin: run scripts on remote devices and show the results in the MeshCentral UI",
   "scripts": {
-    "test": "node --test test/parsers.test.js test/server.test.js test/bulk.test.js test/printers.test.js test/serials.test.js"
+    "test": "node --test test/parsers.test.js test/server.test.js test/bulk.test.js test/printers.test.js test/serials.test.js test/speedtest.test.js"
   },
   "license": "Apache-2.0"
 }
