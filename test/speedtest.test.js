@@ -78,22 +78,25 @@ test('speedtest: agent script carries the parameters and the runner', () => {
     const s = ctlScript({ action: 'setup', key: 'k', tests: [{ type: 'ping', target: "x'y" }] });
     const b64 = /FromBase64String\('([^']+)'\)\) \| ConvertFrom-Json/.exec(s)[1];
     assert.deepStrictEqual(JSON.parse(Buffer.from(b64, 'base64').toString('utf8')).tests[0].target, "x'y");
-    const runner = /FromBase64String\('([^']*)'\)\), \(New-Object/.exec(s)[1];
-    assert.strictEqual(Buffer.from(runner, 'base64').toString('utf8'), RUNNER);
-    assert.ok(/FromBase64String\(''\)\), \(New-Object/.test(ctlScript({ action: 'status' })), 'runner only sent for setup');
-    // scheduled task: only the root folder's task that runs our runner.ps1 is touched
-    const { TASKFUNCS } = require('../lib/speedtest-agent.js');
-    for (const script of [RUNNER, CTL]) {
-        assert.ok(script.includes(TASKFUNCS) && !script.includes('__TASKFUNCS__'));
+    const { TASKFUNCS, PINGER, COMMON } = require('../lib/speedtest-agent.js');
+    const embedded = [...s.matchAll(/FromBase64String\('([^']*)'\)\), \$bom\)/g)].map((m) => Buffer.from(m[1], 'base64').toString('utf8'));
+    assert.deepStrictEqual(embedded, [RUNNER, PINGER], 'setup writes runner.ps1 and pinger.ps1');
+    assert.strictEqual([...ctlScript({ action: 'status' }).matchAll(/FromBase64String\(''\)\), \$bom\)/g)].length, 2, 'scripts only sent for setup');
+    assert.ok(!/\$\{|`/.test(PINGER), 'no template literal syntax in the pinger');
+    // scheduled tasks: only root folder tasks that run our own script are touched
+    for (const script of [RUNNER, PINGER, CTL]) {
+        assert.ok(script.includes(COMMON) && script.includes(TASKFUNCS) && !/__(TASKFUNCS|COMMON)__/.test(script));
         assert.ok(!/Unregister-ScheduledTask -TaskName/.test(script), 'never deleted by name only');
-        assert.ok(!/schtasks\.exe \/(Delete|Create|Query) \/TN \$TaskName/.test(script), 'schtasks always with the root folder');
+        assert.ok(!/schtasks\.exe \/(Delete|Create|Query|End|Run) \/TN \$/.test(script), 'schtasks always with the root folder');
     }
-    assert.ok(/Unregister-ScheduledTask -InputObject \$f\.task/.test(TASKFUNCS) && /if \(-not \$f\.ours\) \{ return \(ForeignMsg \$f\) \}/.test(TASKFUNCS));
-    assert.ok(/Get-ScheduledTask -TaskName \$TaskName -TaskPath '\\'/.test(TASKFUNCS));
-    assert.ok(/Register-ScheduledTask -TaskName \$TaskName -TaskPath '\\'/.test(CTL));
-    assert.ok(/\$Runner = Join-Path \$Dir 'runner\.ps1'/.test(RUNNER), 'the runner knows its own path');
+    assert.ok(/Unregister-ScheduledTask -InputObject \$f\.task/.test(TASKFUNCS) && /if \(-not \$f\.ours\) \{ return \(ForeignMsg \$name \$f\) \}/.test(TASKFUNCS));
+    assert.ok(/Get-ScheduledTask -TaskName \$name -TaskPath '\\'/.test(TASKFUNCS));
+    assert.ok(/Register-ScheduledTask -TaskName \$name -TaskPath '\\'/.test(CTL));
+    assert.ok(/\$Runner = Join-Path \$Dir 'runner\.ps1'/.test(COMMON) && /\$Pinger = Join-Path \$Dir 'pinger\.ps1'/.test(COMMON), 'the scripts know their own paths');
+    // the pinger: once a second, outage after 3 lost in a row, its own mutex
+    assert.ok(/Global\\MeshMasterPing/.test(PINGER) && /\$OUTAGE = 3/.test(PINGER) && /SendPingAsync/.test(PINGER));
     // native programs never run with ErrorActionPreference Stop and redirected stderr
-    assert.ok(!/^\s*(\$r = )?(& )?(schtasks|icacls|& \$wg)[^\n]*2>&1/m.test(RUNNER + CTL));
+    assert.ok(!/^\s*(\$r = )?(& )?(schtasks|icacls|& \$wg)[^\n]*2>&1/m.test(RUNNER + PINGER + CTL));
 });
 
 test('speedtest: schedule, results in parts, stop, delete', async () => {
@@ -177,6 +180,64 @@ test('speedtest: schedule, results in parts, stop, delete', async () => {
     await wait();
     assert.strictEqual(e.sent[e.sent.length - 1].params.deleteData, true);
     assert.ok(!JSON.parse(get(e, { api: 'st' }).body).nodes.some((n) => n.id === 'node//win1'));
+});
+
+test('speedtest: continuous ping', async () => {
+    const e = env();
+    e.webserver.wsagents['node//win1'] = {};
+    const { cleanTests } = e.st._internal;
+    const c = cleanTests([{ type: 'ping', days: 3, target: '1.1.1.1', interval: 7, count: 99 }], Date.parse('2026-12-08T10:00:00Z'));
+    assert.ifError(c.error);
+    assert.strictEqual(c.tests[0].interval, null, 'ping has no interval: it runs every second');
+    assert.strictEqual(c.tests[0].count, undefined);
+    const remoteTests = [{ id: 'pp', type: 'ping', interval: null, target: '1.1.1.1', until: '2026-12-11T10:00:00.000Z', sig: 'ping|1.1.1.1' }];
+    const pm = [];
+    for (let i = 0; i < 5; i++) pm.push({ t: new Date(Date.UTC(2026, 11, 8, 10, i + 1)).toISOString(), id: 'pp', type: 'pingm', m: new Date(Date.UTC(2026, 11, 8, 10, i)).toISOString(), n: 60, lost: i === 2 ? 12 : 0, avg: 10 + i, min: 8, max: 30, jit: 1.5, load: i === 4 });
+    pm.splice(3, 0, { t: '2026-12-08T10:03:00.500Z', id: 'pp', type: 'outage', from: '2026-12-08T10:02:40.000Z', to: '2026-12-08T10:02:52.000Z', dur: 12 });
+    const pinger = { t: '2026-12-08T10:05:10.000Z', pid: 4, targets: [{ id: 'pp', target: '1.1.1.1', consec: 0 }] };
+    e.agents['node//win1'] = function (p) {
+        if (p.action === 'setup') return status({ tests: remoteTests, pingTask: { exists: true, ours: true } });
+        if (p.action === 'results') {
+            const rows = pm.filter((r) => !p.sinceP || r.t > p.sinceP), part = rows.slice(0, 4);
+            const gzp = 'MMRP ' + zlib.gzipSync(part.map((r) => JSON.stringify(r)).join('\n')).toString('base64');
+            return status({ tests: remoteTests, pinger, now: '2026-12-08T10:05:20.000Z', pingCount: pm.length, more: rows.length > 4 }) + '\n' + (part.length ? gzp : '');
+        }
+        if (p.action === 'stop') return status({ tests: [], deleted: !!p.deleteData });
+    };
+    let r = post(e, { api: 'stschedule', nodeids: 'node//win1', tests: JSON.stringify([{ type: 'ping', days: 3, target: '1.1.1.1' }]) });
+    await wait();
+    assert.strictEqual(JSON.parse(r.body).started, 1);
+    assert.strictEqual(e.sent[0].params.tests[0].interval, null);
+    assert.ok(e.sent[0].script.includes(Buffer.from(require('../lib/speedtest-agent.js').PINGER, 'utf8').toString('base64')));
+
+    post(e, { api: 'strefresh', id: 'node//win1' });
+    for (let i = 0; i < 10; i++) await wait();
+    const fetches = e.sent.filter((s) => s.params.action === 'results');
+    assert.deepStrictEqual(fetches.map((s) => s.params.sinceP), ['', pm[3].t]);
+    const n = JSON.parse(get(e, { api: 'st' }).body).nodes[0];
+    assert.strictEqual(n.cachedP, 6);
+    assert.strictEqual(n.pingerAge, 10, 'seconds since the pinger last wrote its state');
+    const d = JSON.parse(get(e, { api: 'strows', id: 'node//win1' }).body);
+    assert.strictEqual(d.rows.length, 0);
+    assert.strictEqual(d.pm.length, 5);
+    assert.deepStrictEqual(d.pm[2], [Date.UTC(2026, 11, 8, 10, 2), 'pp', 60, 12, 12, 8, 30, 1.5, 0]);
+    assert.strictEqual(d.pm[4][8], 1, 'during a speed test');
+    assert.deepStrictEqual(d.out, [[Date.parse('2026-12-08T10:02:40Z'), Date.parse('2026-12-08T10:02:52Z'), 'pp', 12, 0]]);
+    assert.strictEqual(d.pinger.pid, 4);
+    assert.ok(/neprekidno/.test(d.tests[0].label));
+
+    let lines = get(e, { api: 'stcsv', id: 'node//win1', kind: 'ping' }).body.split('\r\n').filter((x) => x);
+    assert.strictEqual(lines.length, 6);
+    assert.ok(lines[0].startsWith('﻿Računalo;Grupa;Adresa;Minuta'));
+    assert.ok(lines[3].includes(';1.1.1.1;') && lines[3].includes(';60;12;20;'));
+    lines = get(e, { api: 'stcsv', id: 'all', kind: 'outages' }).body.split('\r\n').filter((x) => x);
+    assert.strictEqual(lines.length, 2);
+    assert.ok(lines[1].includes(';12;'));
+
+    const pfile = e.st._internal.cacheFile('node//win1', true);
+    assert.ok(fs.existsSync(pfile));
+    post(e, { api: 'ststop', id: 'node//win1', deleteData: '1' });
+    assert.ok(!fs.existsSync(pfile), 'ping results deleted too');
 });
 
 test('speedtest: errors from the computer and rights', async () => {

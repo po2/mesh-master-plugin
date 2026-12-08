@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+- Speedtest: **Ping je sada neprekidan** – jedan ping u sekundi kroz cijelo razdoblje testa (zamjenjuje dosadašnji ping svakih X minuta). Radi kao zaseban proces sa svojim zakazanim zadatkom `\MeshMaster Ping` koji se pokreće pri paljenju računala i provjerava svakih 5 minuta, pa se nakon restarta sam nastavi. Na kraju razdoblja sam se zaustavi i ukloni svoj zadatak.
+- Na računalu se sprema sažetak svake minute (poslano, izgubljeno, prosjek, min, max, jitter, je li u toj minuti radio test brzine) i svaki **prekid veze** (3 ili više izgubljenih pingova zaredom) s početkom, krajem i trajanjem.
+- Graf: ping kao crta prosjeka sa sjenom min – max, novi graf gubitka paketa, prekidi veze kao crvena polja na svim grafovima i sažetak (dostupnost u %, broj prekida, najdulji prekid, ukupno bez veze, gubitak paketa, prosjek / min / max pinga).
+- Stupac „Stanje“ pokazuje radi li ping na računalu i prekid koji još traje. CSV je podijeljen na brzinu, ping po minuti i prekide.
+
 ## 0.6.2
 - Speedtest: plugin dira samo svoj zakazani zadatak. Traži se samo u korijenskoj mapi Task Schedulera (`\MeshMaster Speedtest`) i briše ili prepisuje samo ako pokreće `C:\ProgramData\MeshMaster\speedtest\runner.ps1`. Tuđi zadatak istog imena ostaje netaknut, a u stupcu „Stanje“ i u `runner.log` javlja se upozorenje.
 - Speedtest: vanjski programi (winget, schtasks, icacls) više ne prekidaju skriptu kad nešto ispišu u stderr. Prije je zbog toga instalacija preko wingeta mogla bespotrebno završiti greškom.

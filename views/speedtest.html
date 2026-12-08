@@ -55,17 +55,19 @@
 </div>
 
 <div class="sec">
-    <b>Računala sa speedtestom</b> &nbsp; <a onclick="refreshAll()">Osvježi rezultate (sva online računala)</a> · <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;id=all">CSV svih računala</a> <span id="msg2"></span>
+    <b>Računala sa speedtestom</b> &nbsp; <a onclick="refreshAll()">Osvježi rezultate (sva online računala)</a> · CSV svih računala: <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;id=all">brzina</a>, <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;kind=ping&amp;id=all">ping po minuti</a>, <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;kind=outages&amp;id=all">prekidi</a> <span id="msg2"></span>
     <table id="list"></table>
 </div>
 
 <div class="sec" id="graphBox" style="display:none">
     <b id="gTitle"></b> &nbsp;
     <select id="range" onchange="drawGraph()"><option value="1">zadnja 24 sata</option><option value="3">zadnja 3 dana</option><option value="7" selected>zadnjih 7 dana</option><option value="30">zadnjih 30 dana</option><option value="0">sve</option></select>
-    &nbsp; <a id="gCsv">CSV</a> · <a onclick="closeGraph()">zatvori</a>
+    &nbsp; CSV: <a id="gCsv">brzina</a>, <a id="gCsvP">ping</a>, <a id="gCsvO">prekidi</a> · <a onclick="closeGraph()">zatvori</a>
     <div class="legend" id="legend"></div>
+    <div id="pingSummary"></div>
     <div class="chart" id="speedChart"></div>
     <div class="chart" id="pingChart"></div>
+    <div class="chart" id="lossChart"></div>
     <div id="gNote" class="muted"></div>
 </div>
 
@@ -140,7 +142,7 @@ function addTest(type) {
     tr.id = id;
     var types = TYPES.map(function (t) { return '<option value="' + t[0] + '"' + (t[0] == (type || 'ookla') ? ' selected' : '') + '>' + t[1] + '</option>'; }).join('');
     tr.innerHTML = '<td><select class="type" onchange="testType(\'' + id + '\')">' + types + '</select></td><td class="params"></td>'
-        + '<td class="test">svakih <select class="interval" onchange="estimate()">' + iv + '</select> min</td>'
+        + '<td class="test"><span class="ivSel">svakih <select class="interval" onchange="estimate()">' + iv + '</select> min</span><span class="ivPing muted" style="display:none">neprekidno, svake sekunde</span></td>'
         + '<td class="test">kroz <input class="days" type="number" min="1" max="30" value="7" style="width:50px" oninput="estimate()" /> dana</td>'
         + '<td><a onclick="removeTest(\'' + id + '\')" title="Ukloni">✕</a></td>';
     document.getElementById('tests').appendChild(tr);
@@ -153,11 +155,13 @@ function testType(id) {
     switch (t) {
         case 'ookla': h = 'ID servera: <input class="serverId" type="text" style="width:80px" placeholder="automatski" /> <span class="muted">prazno = najbliži server</span>'; break;
         case 'mesh': h = 'veličina: <select class="size" onchange="estimate()">' + sizes([1, 5, 10, 25], 10) + '</select> <span class="muted">download + upload prema MeshCentral serveru</span>'; break;
-        case 'ping': h = 'adresa: <input class="target" type="text" style="width:160px" value="8.8.8.8" /> broj pingova: <input class="count" type="number" min="4" max="30" value="10" style="width:50px" />'; break;
+        case 'ping': h = 'adresa: <input class="target" type="text" style="width:160px" value="8.8.8.8" /> <span class="muted">prekid = 3 ili više izgubljenih pingova zaredom</span>'; break;
         case 'httpdown': h = 'URL datoteke: <input class="url" type="text" placeholder="https://..." /> najviše <select class="size" onchange="estimate()">' + sizes([1, 5, 10, 25, 50, 100], 25) + '</select>'; break;
         case 'httpup': h = 'URL (prima POST): <input class="url" type="text" placeholder="https://..." /> veličina <select class="size" onchange="estimate()">' + sizes([1, 5, 10, 25], 10) + '</select>'; break;
     }
     tr.querySelector('.params').innerHTML = h;
+    tr.querySelector('.ivSel').style.display = (t == 'ping') ? 'none' : '';
+    tr.querySelector('.ivPing').style.display = (t == 'ping') ? '' : 'none';
     estimate();
 }
 function readTests() {
@@ -165,21 +169,23 @@ function readTests() {
     var rows = document.querySelectorAll('#tests tr');
     for (var i = 0; i < rows.length; i++) {
         var r = rows[i], v = function (c) { var e = r.querySelector('.' + c); return e ? e.value : undefined; };
-        out.push({ type: v('type'), interval: v('interval'), days: v('days'), serverId: v('serverId'), size: v('size'), target: v('target'), count: v('count'), url: v('url') });
+        out.push({ type: v('type'), interval: v('interval'), days: v('days'), serverId: v('serverId'), size: v('size'), target: v('target'), url: v('url') });
     }
     return out;
 }
 function estimate() {
-    var tests = readTests(), pcsN = selectedPcs().length, mb = 0, runs = 0, ookla = 0, h;
+    var tests = readTests(), pcsN = selectedPcs().length, mb = 0, runs = 0, ookla = 0, pings = 0, h;
     document.getElementById('pcCount').textContent = 'odabrano: ' + pcsN;
     tests.forEach(function (t) {
+        if (t.type == 'ping') { pings += (parseInt(t.days, 10) || 0) * 86400; return; }
         var n = Math.floor((parseInt(t.days, 10) || 0) * 1440 / (parseInt(t.interval, 10) || 15));
         runs += n;
         var s = parseInt(t.size, 10) || 0;
         if (t.type == 'mesh') mb += n * 2 * s; else if (t.type == 'httpdown' || t.type == 'httpup') mb += n * s; else if (t.type == 'ookla') ookla += n;
     });
     if (tests.length == 0) { document.getElementById('estimate').innerHTML = ''; return; }
-    h = 'Po računalu: ' + runs.toLocaleString('hr-HR') + ' mjerenja';
+    h = 'Po računalu: ' + (runs ? runs.toLocaleString('hr-HR') + ' mjerenja brzine' : '');
+    if (pings) h += (runs ? '; ' : '') + 'neprekidni ping: ' + pings.toLocaleString('hr-HR') + ' pingova (zanemariv promet)';
     if (mb) h += ', promet testova ≈ ' + (mb / 1024).toLocaleString('hr-HR', { maximumFractionDigits: 1 }) + ' GB';
     if (ookla) h += '; Ookla: ' + ookla.toLocaleString('hr-HR') + ' mjerenja, promet ovisi o brzini veze (pri 100/100 Mbit/s oko 250 MB po mjerenju ≈ ' + Math.round(ookla * 250 / 1024).toLocaleString('hr-HR') + ' GB)';
     if (mb && document.getElementById('meshUrl').value && tests.some(function (t) { return t.type == 'mesh'; })) h += '. Test „Mesh server“ opterećuje i vezu MeshCentral servera.';
@@ -201,6 +207,31 @@ function schedule() {
 }
 
 // ------------------------------------------------------------------ list of computers
+
+// State of the continuous ping on the computer (from its ping-state.json, as of the last "Osvježi")
+function pingerText(n) {
+    var active = (n.tests || []).filter(function (t) { return t.type == 'ping' && Date.parse(t.until) > Date.now(); });
+    var h = '';
+    if (n.pingTask && n.pingTask.exists && n.pingTask.ours === false) h += '<br /><span class="err">U Task Scheduleru postoji tuđi zadatak „MeshMaster Ping“ (' + esc(n.pingTask.foreign) + ') – plugin ga ne dira.</span>';
+    if (active.length == 0) return h;
+    if (!n.pinger || n.pingerAge == null) return h + '<br /><span class="warn">Ping: još nema podataka o radu – kliknite Osvježi.</span>';
+    var asOf = n.statusTime ? ' <span class="muted">(stanje u ' + fmt(n.statusTime).split(' ').pop() + ')</span>' : '';
+    if (n.pingerAge > 90) return h + '<br /><span class="err">Ping se ne javlja ' + dur(n.pingerAge) + '</span>' + asOf;
+    h += '<br /><span class="ok">Ping radi</span>' + asOf;
+    (n.pinger.targets || []).forEach(function (t) {
+        if (t.outFrom) h += '<br /><span class="err">' + esc(t.target) + ': bez veze od ' + esc(fmt(t.outFrom)) + '</span>';
+        else if (t.last != null) h += '<br /><span class="muted">' + esc(t.target) + ': ' + n1(t.last) + ' ms</span>';
+    });
+    return h;
+}
+function dur(sec) {
+    sec = Math.round(sec);
+    if (sec < 60) return sec + ' s';
+    if (sec < 3600) return Math.floor(sec / 60) + ' min ' + (sec % 60) + ' s';
+    var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
+    if (h < 48) return h + ' h ' + m + ' min';
+    return Math.floor(h / 24) + ' d ' + (h % 24) + ' h';
+}
 
 function lastText(r) {
     if (!r) return '<span class="muted">još nema</span>';
@@ -227,7 +258,7 @@ function refresh() {
             var tests = '';
             (n.tests || []).forEach(function (t) {
                 var exp = Date.parse(t.until) <= now;
-                tests += '<div class="test' + (exp ? ' muted' : '') + '">' + esc(label(t)) + ' · ' + t.interval + ' min · ' + (exp ? 'završio ' : 'do ') + esc(fmt(t.until))
+                tests += '<div class="test' + (exp ? ' muted' : '') + '">' + esc(label(t)) + (t.type == 'ping' ? '' : ' · ' + t.interval + ' min') + ' · ' + (exp ? 'završio ' : 'do ') + esc(fmt(t.until))
                     + (exp ? '' : ' · <a onclick="stopTest(\'' + n.id + '\',\'' + esc(t.id) + '\')" title="Zaustavi ovaj test">zaustavi</a>') + '</div>';
             });
             if (!tests) tests = '<span class="muted">nema</span>';
@@ -241,12 +272,14 @@ function refresh() {
             }
             if (n.task && n.task.exists && n.task.ours === false) st += '<br /><span class="err">U Task Scheduleru postoji tuđi zadatak „MeshMaster Speedtest“ (' + esc(n.task.foreign) + ') – plugin ga ne dira; preimenujte ga ili obrišite pa ponovno pokrenite speedtest.</span>';
             else if (n.task) st += '<br /><span class="muted">Zakazani zadatak: ' + (n.task.exists ? (n.task.nextRun ? 'sljedeće ' + fmt(n.task.nextRun) : 'postoji') : 'nema') + '</span>';
+            st += pingerText(n);
             var last = n.cachedLast || n.remoteLast;
             if (n.remoteLast && (!n.cachedLast || n.remoteLast.t > n.cachedLast.t)) last = n.remoteLast;
             var cnt = n.cached + (n.remoteCount != null && n.remoteCount != n.cached ? ' <span class="muted">(na računalu ' + n.remoteCount + ')</span>' : '')
+                + (n.cachedP || n.remotePingCount ? '<br />ping: ' + n.cachedP + ' zapisa' + (n.remotePingCount != null && n.remotePingCount != n.cachedP ? ' <span class="muted">(na računalu ' + n.remotePingCount + ')</span>' : '') : '')
                 + (n.fetched ? '<br /><span class="muted">preuzeto ' + fmt(n.fetched) + '</span>' : '');
             h += '<tr' + (graph && graph.id == n.id ? ' class="sel"' : '') + '><td><span class="' + (n.online ? 'on' : 'off') + '" title="' + (n.online ? 'Online' : 'Offline') + '">●</span> ' + esc(n.name) + '</td><td>' + esc(n.mesh) + '</td><td>' + tests + '</td><td>' + lastText(last) + '</td><td>' + cnt + '</td><td>' + st + '</td><td>'
-                + '<a onclick="refreshOne(\'' + n.id + '\')">Osvježi</a> · <a onclick="openGraph(\'' + n.id + '\')">Graf</a> · <a href="' + BASE + '&api=stcsv&id=' + encodeURIComponent(n.id) + '">CSV</a>'
+                + '<a onclick="refreshOne(\'' + n.id + '\')">Osvježi</a> · <a onclick="openGraph(\'' + n.id + '\')">Graf</a> · CSV: <a href="' + BASE + '&api=stcsv&id=' + encodeURIComponent(n.id) + '">brzina</a>, <a href="' + BASE + '&api=stcsv&kind=ping&id=' + encodeURIComponent(n.id) + '">ping</a>, <a href="' + BASE + '&api=stcsv&kind=outages&id=' + encodeURIComponent(n.id) + '">prekidi</a>'
                 + ' · <a onclick="stopAll(\'' + n.id + '\')">Zaustavi sve</a> · <a onclick="del(\'' + n.id + '\')">Obriši</a></td></tr>';
         });
         document.getElementById('list').innerHTML = h;
@@ -294,6 +327,8 @@ function openGraph(id) {
         document.getElementById('graphBox').style.display = '';
         document.getElementById('gTitle').textContent = 'Graf – ' + d.name;
         document.getElementById('gCsv').href = BASE + '&api=stcsv&id=' + encodeURIComponent(id);
+        document.getElementById('gCsvP').href = BASE + '&api=stcsv&kind=ping&id=' + encodeURIComponent(id);
+        document.getElementById('gCsvO').href = BASE + '&api=stcsv&kind=outages&id=' + encodeURIComponent(id);
         drawGraph();
         refresh();
         document.getElementById('graphBox').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -309,43 +344,123 @@ function waitGraph(id) {
     }, 1500);
 }
 
-// series of one test: rows [t, id, ok, down, up, ping, jit, loss, err, type]
+// series of one speed test: rows [t, id, ok, down, up, ping, jit, loss, err, type]
 function buildSeries(d, from) {
-    var tests = {}, order = [];
+    var tests = {}, by = {}, order = [];
     d.tests.forEach(function (t) { tests[t.id] = t; });
-    var by = {};
     d.rows.forEach(function (r) {
         if (r[0] < from) return;
         if (!by[r[1]]) { by[r[1]] = []; order.push(r[1]); }
         by[r[1]].push(r);
     });
-    return order.map(function (id, i) {
+    return order.map(function (id) {
         var t = tests[id], rows = by[id];
         rows.sort(function (a, b) { return a[0] - b[0]; });
         var lbl = t ? t.label : ({ ookla: 'Ookla', mesh: 'Mesh server', ping: 'Ping', httpdown: 'HTTP download', httpup: 'HTTP upload' }[rows[0][9]] || rows[0][9]) + ' (završen)';
-        return { id: id, label: lbl, color: COLORS[i % COLORS.length], interval: (t && t.interval) || 60, rows: rows };
+        return { id: id, label: lbl, interval: (t && t.interval) || 60, rows: rows };
     });
+}
+
+// continuous ping: minutes [m, id, n, lost, avg, min, max, jit, load] merged into buckets of bucketMs
+function buildPing(d, from, bucketMs) {
+    var tests = {}, by = {}, order = [];
+    d.tests.forEach(function (t) { tests[t.id] = t; });
+    d.pm.forEach(function (r) {
+        if (r[0] < from) return;
+        if (!by[r[1]]) { by[r[1]] = { minutes: [], b: {} }; order.push(r[1]); }
+        var x = by[r[1]];
+        x.minutes.push(r);
+        var k = Math.floor(r[0] / bucketMs) * bucketMs, b = x.b[k];
+        if (!b) b = x.b[k] = { t: k, n: 0, lost: 0, sum: 0, ok: 0, min: null, max: null, jsum: 0, jn: 0, load: 0 };
+        b.n += r[2] || 0; b.lost += r[3] || 0;
+        var ok = (r[2] || 0) - (r[3] || 0);
+        if (r[4] != null && ok > 0) { b.sum += r[4] * ok; b.ok += ok; }
+        if (r[5] != null && (b.min == null || r[5] < b.min)) b.min = r[5];
+        if (r[6] != null && (b.max == null || r[6] > b.max)) b.max = r[6];
+        if (r[7] != null) { b.jsum += r[7]; b.jn++; }
+        if (r[8]) b.load++;
+    });
+    // outages (and one still going on, from the computer's last state)
+    var outs = {};
+    d.out.forEach(function (o) { if (o[1] >= from) (outs[o[2]] = outs[o[2]] || []).push({ from: o[0], to: o[1], dur: o[3], open: o[4] }); });
+    ((d.pinger && d.pinger.targets) || []).forEach(function (t) {
+        if (t.outFrom) { (outs[t.id] = outs[t.id] || []).push({ from: Date.parse(t.outFrom), to: Date.parse(d.pinger.t), dur: (Date.parse(d.pinger.t) - Date.parse(t.outFrom)) / 1000, now: true }); if (order.indexOf(t.id) < 0 && by[t.id]) order.push(t.id); }
+    });
+    return order.map(function (id) {
+        var t = tests[id], x = by[id];
+        var buckets = Object.keys(x.b).map(function (k) { return x.b[k]; }).sort(function (a, b) { return a.t - b.t; });
+        return { id: id, label: t ? t.label : 'Ping (završen)', interval: bucketMs / 60000, minutes: x.minutes, buckets: buckets, outages: (outs[id] || []).sort(function (a, b) { return a.from - b.from; }) };
+    });
+}
+
+function pingSummary(series, from) {
+    if (series.length == 0) return '';
+    var h = '<table><tr><th>Ping</th><th>Praćeno</th><th>Dostupnost</th><th>Prekida</th><th>Najdulji prekid</th><th>Ukupno bez veze</th><th>Gubitak paketa</th><th>Ping prosjek / min / max</th><th>Jitter</th></tr>';
+    series.forEach(function (s) {
+        var n = 0, lost = 0, sum = 0, ok = 0, mn = null, mx = null, js = 0, jn = 0;
+        s.minutes.forEach(function (r) {
+            n += r[2] || 0; lost += r[3] || 0;
+            var k = (r[2] || 0) - (r[3] || 0);
+            if (r[4] != null && k > 0) { sum += r[4] * k; ok += k; }
+            if (r[5] != null && (mn == null || r[5] < mn)) mn = r[5];
+            if (r[6] != null && (mx == null || r[6] > mx)) mx = r[6];
+            if (r[7] != null) { js += r[7]; jn++; }
+        });
+        var down = 0, longest = 0;
+        s.outages.forEach(function (o) { var d = (Math.min(o.to, Date.now()) - Math.max(o.from, from)) / 1000; if (d > 0) down += d; if (o.dur > longest) longest = o.dur; });
+        var avail = n ? Math.max(0, 100 * (1 - down / n)) : null;   // one ping per second: n = seconds watched
+        h += '<tr><td><span style="color:' + s.color + '">■</span> ' + esc(s.label) + '</td><td>' + dur(n) + '</td>'
+            + '<td><b class="' + (avail != null && avail < 99.9 ? 'err' : 'ok') + '">' + (avail == null ? '–' : avail.toLocaleString('hr-HR', { maximumFractionDigits: 3 }) + ' %') + '</b></td>'
+            + '<td>' + s.outages.length + '</td><td>' + (longest ? dur(longest) : '–') + '</td><td>' + (down ? dur(down) : '–') + '</td>'
+            + '<td>' + (n ? (Math.round(10000 * lost / n) / 100).toLocaleString('hr-HR') + ' %' : '–') + ' <span class="muted">(' + lost.toLocaleString('hr-HR') + ' od ' + n.toLocaleString('hr-HR') + ')</span></td>'
+            + '<td>' + n1(ok ? sum / ok : null) + ' / ' + n1(mn) + ' / ' + n1(mx) + ' ms</td><td>' + n1(jn ? js / jn : null) + ' ms</td></tr>';
+    });
+    return h + '</table>';
 }
 
 function drawGraph() {
     if (!graph) return;
-    var days = parseInt(document.getElementById('range').value, 10), now = Date.now();
+    var d = graph.d, days = parseInt(document.getElementById('range').value, 10), now = Date.now();
     var from = days ? now - days * 86400000 : 0;
-    var series = buildSeries(graph.d, from);
+    var series = buildSeries(d, from);
+    // time axis
+    var times = [];
+    series.forEach(function (s) { times.push(s.rows[0][0], s.rows[s.rows.length - 1][0]); });
+    d.pm.forEach(function (r) { if (r[0] >= from) { times.push(r[0]); } });
+    if (times.length == 0) {
+        ['speedChart', 'pingChart', 'lossChart'].forEach(function (x) { document.getElementById(x).innerHTML = ''; });
+        document.getElementById('pingSummary').innerHTML = '';
+        document.getElementById('legend').innerHTML = '';
+        document.getElementById('speedChart').innerHTML = '<div class="muted">Nema mjerenja u odabranom razdoblju. Kliknite „Osvježi“ kod računala da se preuzmu novi rezultati.</div>';
+        document.getElementById('gNote').textContent = '';
+        return;
+    }
+    var tmin = from || Math.min.apply(null, times), tmax = days ? now : Math.max.apply(null, times) + 60000;
+    if (tmax - tmin < 3600000) tmax = tmin + 3600000;
+    var pw = Math.max((document.getElementById('pingChart').clientWidth || 900) - 64, 300);
+    var bucketMs = Math.max(1, Math.ceil((tmax - tmin) / pw / 60000)) * 60000;
+    var pings = buildPing(d, from, bucketMs);
+    var ci = 0;
+    series.forEach(function (s) { s.color = COLORS[ci++ % COLORS.length]; });
+    pings.forEach(function (s) { s.color = COLORS[ci++ % COLORS.length]; });
+
+    // legend
     var lg = '';
     series.forEach(function (s) {
         var hasUp = s.rows.some(function (r) { return r[4] != null; }), hasDown = s.rows.some(function (r) { return r[3] != null; });
         lg += '<span><i style="border-color:' + s.color + '"></i>' + esc(s.label) + (hasDown && hasUp ? ' <span class="muted">(puna crta download, isprekidana upload)</span>' : '') + '</span>';
     });
-    document.getElementById('legend').innerHTML = lg + (series.length ? '<span><i style="border-color:#d62728;border-top-width:6px;width:4px"></i>neuspjelo mjerenje</span>' : '');
-    if (series.length == 0) {
-        document.getElementById('speedChart').innerHTML = '<div class="muted">Nema mjerenja u odabranom razdoblju. Kliknite „Osvježi“ kod računala da se preuzmu novi rezultati.</div>';
-        document.getElementById('pingChart').innerHTML = ''; document.getElementById('gNote').textContent = ''; return;
-    }
-    var tmin = from || Math.min.apply(null, series.map(function (s) { return s.rows[0][0]; }));
-    var tmax = Math.max(now, tmin + 3600000);
-    if (!days) tmax = Math.max.apply(null, series.map(function (s) { return s.rows[s.rows.length - 1][0]; })) + 60000;
-    var speed = [], ping = [], fails = [];
+    pings.forEach(function (s) { lg += '<span><i style="border-color:' + s.color + '"></i>' + esc(s.label) + ' <span class="muted">(crta prosjek, sjena min – max)</span></span>'; });
+    if (series.length) lg += '<span><i style="border-color:#d62728;border-top-width:6px;width:4px"></i>neuspjelo mjerenje brzine</span>';
+    if (pings.length) lg += '<span><i style="border-color:rgba(214,39,40,.35);border-top-width:10px"></i>prekid veze (ping)</span>';
+    document.getElementById('legend').innerHTML = lg;
+    document.getElementById('pingSummary').innerHTML = pingSummary(pings, from);
+
+    // outages shown on every chart
+    var bands = [];
+    pings.forEach(function (s) { s.outages.forEach(function (o) { bands.push({ from: o.from, to: o.to, s: s, o: o }); }); });
+
+    var speed = [], ping = [], loss = [], fails = [];
     series.forEach(function (s) {
         var down = [], up = [], p = [];
         s.rows.forEach(function (r) {
@@ -354,14 +469,29 @@ function drawGraph() {
             if (r[4] != null) up.push([r[0], r[4]]);
             if (r[5] != null) p.push([r[0], r[5], r[6], r[7]]);
         });
-        if (down.length) speed.push({ s: s, pts: down, dash: false, name: 'download' });
+        if (down.length) speed.push({ s: s, pts: down, name: 'download' });
         if (up.length) speed.push({ s: s, pts: up, dash: true, name: 'upload' });
-        if (p.length) ping.push({ s: s, pts: p, dash: false, name: 'ping' });
+        if (p.length) ping.push({ s: s, pts: p, name: 'ping' });
     });
-    chart('speedChart', 'Brzina (Mbit/s)', speed, fails, tmin, tmax, ' Mbit/s');
-    chart('pingChart', 'Ping (ms)', ping, [], tmin, tmax, ' ms');
+    pings.forEach(function (s) {
+        var p = [], l = [];
+        s.buckets.forEach(function (b) {
+            var lp = b.n ? 100 * b.lost / b.n : 0;
+            if (b.ok) p.push([b.t, b.sum / b.ok, b.jn ? b.jsum / b.jn : null, lp, b.min, b.max, b.load]);
+            l.push([b.t, lp, b.lost, b.n]);
+        });
+        ping.push({ s: s, pts: p, name: 'ping', area: true });
+        loss.push({ s: s, pts: l, name: 'loss', bar: true });
+    });
+    if (speed.length || fails.length) chart('speedChart', 'Brzina (Mbit/s)', speed, fails, bands, tmin, tmax, ' Mbit/s', 240);
+    else document.getElementById('speedChart').innerHTML = '';
+    chart('pingChart', 'Ping (ms)', ping, [], bands, tmin, tmax, ' ms', 240);
+    if (loss.length) chart('lossChart', 'Gubitak paketa (%)', loss, [], bands, tmin, tmax, ' %', 140, 5);
+    else document.getElementById('lossChart').innerHTML = '';
     var total = series.reduce(function (a, s) { return a + s.rows.length; }, 0);
-    document.getElementById('gNote').textContent = total + ' mjerenja u prikazu, od toga neuspjelih: ' + fails.length + '. Prikazani su rezultati preuzeti na server – za najnovije kliknite „Osvježi“.';
+    document.getElementById('gNote').textContent = (total ? total + ' mjerenja brzine u prikazu, od toga neuspjelih: ' + fails.length + '. ' : '')
+        + (pings.length && bucketMs > 60000 ? 'Ping je u grafu skupljen po ' + (bucketMs / 60000) + ' min (sažetak gore je točan po minuti). ' : '')
+        + 'Prikazani su rezultati preuzeti na server – za najnovije kliknite „Osvježi“.';
 }
 
 function niceMax(v) { if (!(v > 0)) return 1; var p = Math.pow(10, Math.floor(Math.log10(v))), m = v / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p; }
@@ -370,19 +500,24 @@ function tLabel(t, span) {
     if (span <= 2 * 86400000) return hm;
     return d.getDate() + '.' + (d.getMonth() + 1) + '.' + (span <= 8 * 86400000 ? ' ' + hm : '');
 }
+function fmtSec(t) { return new Date(t).toLocaleTimeString('hr-HR'); }
 
-function chart(elId, title, lines, fails, tmin, tmax, unit) {
+// lines: { s: {label, color, interval}, pts: [[t, v, ...]], dash, name, area (pts[4..5] = min, max), bar }
+function chart(elId, title, lines, fails, bands, tmin, tmax, unit, H, minMax) {
     var el = document.getElementById(elId);
-    if (lines.length == 0 && fails.length == 0) { el.innerHTML = ''; return; }
-    var W = Math.max(el.clientWidth || 900, 400), H = 240, L = 52, R = 12, T = 22, B = 26, pw = W - L - R, ph = H - T - B;
-    var vmax = 0;
-    lines.forEach(function (l) { l.pts.forEach(function (p) { if (p[1] > vmax) vmax = p[1]; }); });
+    var W = Math.max(el.clientWidth || 900, 400), L = 52, R = 12, T = 22, B = 26, pw = W - L - R, ph = H - T - B;
+    var vmax = minMax || 0;
+    lines.forEach(function (l) { l.pts.forEach(function (p) { var v = l.area && p[5] != null ? Math.max(p[1], p[5]) : p[1]; if (v > vmax) vmax = v; }); });
+    // a few very high ping peaks should not flatten the whole graph: cap at 3x the 99th percentile of the averages
+    var avgs = [];
+    lines.forEach(function (l) { if (l.area) l.pts.forEach(function (p) { avgs.push(p[1]); }); });
+    if (avgs.length > 20) { avgs.sort(function (a, b) { return a - b; }); var cap = avgs[Math.floor(avgs.length * 0.99)] * 3; if (cap > 0 && cap < vmax) vmax = cap; }
     vmax = niceMax(vmax * 1.05);
-    var X = function (t) { return L + (t - tmin) / (tmax - tmin) * pw; }, Y = function (v) { return T + ph - v / vmax * ph; };
+    var X = function (t) { return L + (t - tmin) / (tmax - tmin) * pw; }, Y = function (v) { return T + ph - Math.min(v, vmax) / vmax * ph; };
     var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" style="font-size:11px;font-family:Arial">';
     s += '<text x="' + L + '" y="14" font-weight="bold" fill="#333">' + esc(title) + '</text>';
-    for (var i = 0; i <= 5; i++) {
-        var v = vmax * i / 5, y = Y(v);
+    for (var i = 0; i <= 4; i++) {
+        var v = vmax * i / 4, y = Y(v);
         s += '<line x1="' + L + '" x2="' + (L + pw) + '" y1="' + y + '" y2="' + y + '" stroke="#e3e3e3" />';
         s += '<text x="' + (L - 4) + '" y="' + (y + 4) + '" text-anchor="end" fill="#666">' + (Math.round(v * 10) / 10).toLocaleString('hr-HR') + '</text>';
     }
@@ -392,16 +527,35 @@ function chart(elId, title, lines, fails, tmin, tmax, unit) {
         s += '<line x1="' + x + '" x2="' + x + '" y1="' + T + '" y2="' + (T + ph) + '" stroke="#f0f0f0" />';
         s += '<text x="' + x + '" y="' + (H - 8) + '" text-anchor="' + (k == 0 ? 'start' : k == nt ? 'end' : 'middle') + '" fill="#666">' + tLabel(t, span) + '</text>';
     }
+    bands.forEach(function (b) {
+        if (b.to < tmin || b.from > tmax) return;
+        var x1 = X(Math.max(b.from, tmin)), x2 = X(Math.min(b.to, tmax));
+        s += '<rect x="' + x1.toFixed(1) + '" y="' + T + '" width="' + Math.max(2, x2 - x1).toFixed(1) + '" height="' + ph + '" fill="rgba(214,39,40,.22)" />';
+    });
     s += '<rect x="' + L + '" y="' + T + '" width="' + pw + '" height="' + ph + '" fill="none" stroke="#bbb" />';
     lines.forEach(function (l) {
-        // a gap longer than 2.5 intervals (computer off, no measurement) breaks the line
-        var gap = l.s.interval * 60000 * 2.5, d = '', prev = null;
-        l.pts.forEach(function (p) {
-            d += ((prev == null || p[0] - prev > gap) ? 'M' : 'L') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1) + ' ';
-            prev = p[0];
-        });
-        s += '<path d="' + d + '" fill="none" stroke="' + l.s.color + '" stroke-width="1.6"' + (l.dash ? ' stroke-dasharray="5 3"' : '') + ' />';
-        if (l.pts.length < 60) l.pts.forEach(function (p) { s += '<circle cx="' + X(p[0]).toFixed(1) + '" cy="' + Y(p[1]).toFixed(1) + '" r="2.2" fill="' + l.s.color + '" />'; });
+        var gap = l.s.interval * 60000 * 2.5;
+        if (l.bar) {
+            var bw = Math.max(1, pw / (span / (l.s.interval * 60000)) - 0.3);
+            l.pts.forEach(function (p) { if (p[1] > 0) s += '<rect x="' + X(p[0]).toFixed(1) + '" y="' + Y(p[1]).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + (T + ph - Y(p[1])).toFixed(1) + '" fill="' + l.s.color + '" />'; });
+            return;
+        }
+        if (l.area) {
+            // min - max shade, one polygon per run without gaps
+            var runs = [], cur = [], prev = null;
+            l.pts.forEach(function (p) { if (prev != null && p[0] - prev > gap) { runs.push(cur); cur = []; } cur.push(p); prev = p[0]; });
+            runs.push(cur);
+            runs.forEach(function (r) {
+                if (r.length < 2) return;
+                var top = r.map(function (p) { return X(p[0]).toFixed(1) + ',' + Y(p[5] != null ? p[5] : p[1]).toFixed(1); });
+                var bot = r.slice().reverse().map(function (p) { return X(p[0]).toFixed(1) + ',' + Y(p[4] != null ? p[4] : p[1]).toFixed(1); });
+                s += '<polygon points="' + top.concat(bot).join(' ') + '" fill="' + l.s.color + '" fill-opacity="0.15" stroke="none" />';
+            });
+        }
+        var dd = '', pv = null;
+        l.pts.forEach(function (p) { dd += ((pv == null || p[0] - pv > gap) ? 'M' : 'L') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1) + ' '; pv = p[0]; });
+        s += '<path d="' + dd + '" fill="none" stroke="' + l.s.color + '" stroke-width="' + (l.area ? 1.3 : 1.6) + '"' + (l.dash ? ' stroke-dasharray="5 3"' : '') + ' />';
+        if (!l.area && l.pts.length < 60) l.pts.forEach(function (p) { s += '<circle cx="' + X(p[0]).toFixed(1) + '" cy="' + Y(p[1]).toFixed(1) + '" r="2.2" fill="' + l.s.color + '" />'; });
     });
     fails.forEach(function (f) { s += '<rect x="' + (X(f.t) - 1.5).toFixed(1) + '" y="' + (T + ph - 10) + '" width="3" height="10" fill="#d62728" />'; });
     s += '<line class="cursor" x1="0" x2="0" y1="' + T + '" y2="' + (T + ph) + '" stroke="#888" stroke-dasharray="3 3" style="display:none" />';
@@ -412,16 +566,24 @@ function chart(elId, title, lines, fails, tmin, tmax, unit) {
     svg.addEventListener('mousemove', function (e) {
         var r = svg.getBoundingClientRect(), mx = (e.clientX - r.left) * W / r.width;
         if (mx < L || mx > L + pw) { tip.style.display = 'none'; cur.style.display = 'none'; return; }
-        var t = tmin + (mx - L) / pw * span, h = '', best = null;
+        var t = tmin + (mx - L) / pw * span, h = '', best = null, px1 = span / pw;
         lines.forEach(function (l) {
             var p = nearest(l.pts, t);
-            if (p && Math.abs(p[0] - t) <= Math.max(l.s.interval * 60000 * 0.75, span / pw * 6)) {
-                if (best == null || Math.abs(p[0] - t) < Math.abs(best - t)) best = p[0];
-                h += '<div><span style="color:' + l.s.color + '">■</span> ' + esc(l.s.label) + (l.name != 'ping' ? ' ' + l.name : '') + ': <b>' + n1(p[1]) + unit + '</b>'
-                    + (l.name == 'ping' && p[2] != null ? ' · jitter ' + n1(p[2]) + ' ms' : '') + (l.name == 'ping' && p[3] != null ? ' · gubitak ' + n1(p[3]) + ' %' : '') + '</div>';
+            if (!p || Math.abs(p[0] - t) > Math.max(l.s.interval * 60000 * 0.75, px1 * 6)) return;
+            if (best == null || Math.abs(p[0] - t) < Math.abs(best - t)) best = p[0];
+            var line = '<div><span style="color:' + l.s.color + '">■</span> ' + esc(l.s.label);
+            if (l.bar) line += ': <b>' + n1(p[1]) + ' %</b> <span class="muted">(' + p[2] + ' od ' + p[3] + ')</span>';
+            else if (l.area) line += ': <b>' + n1(p[1]) + ' ms</b> <span class="muted">(min ' + n1(p[4]) + ', max ' + n1(p[5]) + (p[2] != null ? ', jitter ' + n1(p[2]) : '') + (p[3] ? ', gubitak ' + n1(p[3]) + ' %' : '') + ')</span>' + (p[6] ? ' <span class="warn">za vrijeme testa brzine</span>' : '');
+            else line += (l.name != 'ping' ? ' ' + l.name : '') + ': <b>' + n1(p[1]) + unit + '</b>' + (l.name == 'ping' && p[2] != null ? ' · jitter ' + n1(p[2]) + ' ms' : '') + (l.name == 'ping' && p[3] != null ? ' · gubitak ' + n1(p[3]) + ' %' : '');
+            h += line + '</div>';
+        });
+        fails.forEach(function (f) { if (Math.abs(f.t - t) <= px1 * 4) { if (best == null) best = f.t; h += '<div class="err">✕ ' + esc(f.s.label) + ': ' + esc(f.err || 'greška') + '</div>'; } });
+        bands.forEach(function (b) {
+            if (t >= b.from - px1 * 3 && t <= b.to + px1 * 3) {
+                if (best == null) best = t;
+                h += '<div class="err">Prekid – ' + esc(b.s.label) + ': ' + fmt(b.from) + ' – ' + (b.o.now ? 'još traje' : fmtSec(b.to)) + ' (' + dur(b.o.dur) + ')' + (b.o.open ? ', ping zaustavljen bez veze' : '') + '</div>';
             }
         });
-        fails.forEach(function (f) { if (Math.abs(f.t - t) <= span / pw * 4) { if (best == null) best = f.t; h += '<div class="err">✕ ' + esc(f.s.label) + ': ' + esc(f.err || 'greška') + '</div>'; } });
         if (!h) { tip.style.display = 'none'; cur.style.display = 'none'; return; }
         tip.innerHTML = '<div class="muted">' + fmt(best) + '</div>' + h;
         tip.style.display = 'block';

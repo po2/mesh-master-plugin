@@ -49,7 +49,7 @@ Ikona **Mesh Master** na dnu bočnog izbornika (odvojena razmakom, u oba MeshCen
 
 ## Speedtest (Windows)
 
-Tab **Speedtest** na stranici Mesh Master (samo site administratori): mjerenje brzine veze na odabranim Windows računalima svakih X minuta (5 – 60, u koracima od 5) kroz Y dana (najviše 30). Testove izvršava samo računalo iz Task Schedulera (zadatak `MeshMaster Speedtest`, kao SYSTEM), pa mjerenja rade i kad MeshCentral server ili agent nisu dostupni. Rezultati se spremaju na računalu i po potrebi preuzimaju na server.
+Tab **Speedtest** na stranici Mesh Master (samo site administratori): mjerenje brzine veze na odabranim Windows računalima svakih X minuta (5 – 60, u koracima od 5) kroz Y dana (najviše 30) i neprekidni ping. Testove izvršava samo računalo iz Task Schedulera (zadatak `MeshMaster Speedtest`, kao SYSTEM), pa mjerenja rade i kad MeshCentral server ili agent nisu dostupni. Rezultati se spremaju na računalu i po potrebi preuzimaju na server.
 
 ![Speedtest](docs/speedtest.png)
 
@@ -57,19 +57,20 @@ Tab **Speedtest** na stranici Mesh Master (samo site administratori): mjerenje b
 |---|---|
 | **Ookla speedtest.net** | download, upload, ping, jitter, gubitak paketa, server, ISP i link na rezultat; zadano najbliži server, ili upišite ID servera |
 | **Mesh server** | ping, download i upload prema MeshCentral serveru (1, 5, 10 ili 25 MB) |
-| **Ping** | latencija, jitter i gubitak paketa prema upisanoj adresi |
+| **Ping** | **neprekidno, jednom u sekundi** kroz cijelo razdoblje: latencija (prosjek, min, max), jitter i gubitak paketa po minuti te prekidi veze (3 ili više izgubljenih pingova zaredom) s početkom, krajem i trajanjem |
 | **HTTP download** | brzina preuzimanja datoteke s upisanog URL-a (najviše odabrani broj MB) |
 | **HTTP upload** | brzina slanja (POST) na upisani URL |
 
 - Na istom računalu može biti više testova (npr. Ookla svakih 15 min i Mesh server svakih 30 min). Izvršavaju se jedan za drugim, nikad istovremeno; svaki test na računalu ima nasumičan pomak da se računala na istoj mreži ne mjere u istoj sekundi. Isti test ponovno pokrenut na računalu (ista vrsta i cilj) samo dobije novi interval i trajanje.
-- Uz svako mjerenje sprema se i vrsta veze (žična / Wi-Fi s nazivom mreže i jačinom signala) i IP adresa. Neuspjela mjerenja (npr. nema interneta) također se spremaju.
-- **Osvježi** preuzima nove rezultate s računala na server (`meshcentral-data/meshmaster-speedtest/`); **Graf** prikazuje brzinu i ping kroz vrijeme (24 h, 3, 7, 30 dana ili sve), **CSV** sva mjerenja za Excel.
-- **Zaustavi** (jedan test ili sve) briše zakazani zadatak, a rezultati ostaju. **Obriši** briše rezultate na serveru odmah, a na računalu odmah ili kad se spoji. Rezultati se ne brišu sami. Kad svi testovi isteknu, računalo samo ukloni zakazani zadatak (najkasnije 5 minuta nakon isteka).
-- Plugin dira samo svoj zadatak: `\MeshMaster Speedtest` u korijenskoj mapi Task Schedulera koji pokreće `C:\ProgramData\MeshMaster\speedtest\runner.ps1`. Tuđi zadatak istog imena ne briše niti prepisuje, nego javlja upozorenje.
+- Ping radi kao zaseban proces (zadatak `\MeshMaster Ping`: pokreće se pri paljenju računala i provjerava svakih 5 minuta, pa se nakon restarta ili prekida sam ponovno pokrene). Na računalo sprema sažetak svake minute (poslano, izgubljeno, prosjek, min, max, jitter i oznaku je li u toj minuti radio test brzine) i svaki prekid veze. Prekid koji još traje vidi se u stupcu „Stanje“.
+- Uz svako mjerenje brzine sprema se i vrsta veze (žična / Wi-Fi s nazivom mreže i jačinom signala) i IP adresa. Neuspjela mjerenja (npr. nema interneta) također se spremaju.
+- **Osvježi** preuzima nove rezultate s računala na server (`meshcentral-data/meshmaster-speedtest/`); **Graf** prikazuje brzinu, ping (crta prosjek, sjena min – max) i gubitak paketa kroz vrijeme (24 h, 3, 7, 30 dana ili sve), prekide veze kao crvena polja te sažetak pinga (dostupnost u %, broj prekida, najdulji prekid, ukupno vrijeme bez veze, gubitak paketa). **CSV**: mjerenja brzine, ping po minuti i popis prekida, za Excel.
+- **Zaustavi** (jedan test ili sve) briše zakazani zadatak, a rezultati ostaju. **Obriši** briše rezultate na serveru odmah, a na računalu odmah ili kad se spoji. Rezultati se ne brišu sami. Kad svi testovi isteknu, računalo samo ukloni zakazane zadatke (test brzine najkasnije 5 minuta nakon isteka, ping odmah).
+- Plugin dira samo svoje zadatke: `\MeshMaster Speedtest` i `\MeshMaster Ping` u korijenskoj mapi Task Schedulera koji pokreću `runner.ps1` odnosno `pinger.ps1` iz `C:\ProgramData\MeshMaster\speedtest\`. Tuđi zadatak istog imena ne briše niti prepisuje, nego javlja upozorenje.
 - Offline računala dobiju postavke kad se spoje.
 - Prije pokretanja prikazuje se procjena prometa. Ookla test troši onoliko koliko veza može (pri 100/100 Mbit/s oko 250 MB po mjerenju).
 
-**Na računalu**: `C:\ProgramData\MeshMaster\speedtest\` (pristup samo SYSTEM i Administratori): `runner.ps1`, `config.json`, `results.jsonl`, `runner.log`, `bin\speedtest.exe`. Potreban je PowerShell 3.0 ili noviji.
+**Na računalu**: `C:\ProgramData\MeshMaster\speedtest\` (pristup samo SYSTEM i Administratori): `runner.ps1`, `pinger.ps1`, `config.json`, `results.jsonl` (brzina), `ping.jsonl` (ping po minuti i prekidi), `ping-state.json`, `runner.log`, `ping.log`, `bin\speedtest.exe`. Potreban je PowerShell 3.0 ili noviji.
 
 **Ookla Speedtest CLI** se instalira preko wingeta (`Ookla.Speedtest.CLI`). Ako to ne uspije (npr. na Windows Serveru bez wingeta), računalo ga preuzima s MeshCentral servera: u tabu Speedtest učitajte *Speedtest CLI* za Windows (.zip ili speedtest.exe) sa stranice speedtest.net/apps/cli. Sprema se u `meshcentral-data/meshmaster-speedtest/speedtest.exe`. Plugin pri pokretanju prihvaća Ooklinu licencu (`--accept-license --accept-gdpr`); Ookla CLI se koristi prema Ooklinim uvjetima korištenja.
 
