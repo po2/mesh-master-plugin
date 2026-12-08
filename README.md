@@ -64,7 +64,8 @@ Tab **Speedtest** na stranici Mesh Master (samo site administratori): mjerenje b
 - Na istom računalu može biti više testova (npr. Ookla svakih 15 min i Mesh server svakih 30 min). Izvršavaju se jedan za drugim, nikad istovremeno; svaki test na računalu ima nasumičan pomak da se računala na istoj mreži ne mjere u istoj sekundi. Isti test ponovno pokrenut na računalu (ista vrsta i cilj) samo dobije novi interval i trajanje.
 - Uz svako mjerenje sprema se i vrsta veze (žična / Wi-Fi s nazivom mreže i jačinom signala) i IP adresa. Neuspjela mjerenja (npr. nema interneta) također se spremaju.
 - **Osvježi** preuzima nove rezultate s računala na server (`meshcentral-data/meshmaster-speedtest/`); **Graf** prikazuje brzinu i ping kroz vrijeme (24 h, 3, 7, 30 dana ili sve), **CSV** sva mjerenja za Excel.
-- **Zaustavi** (jedan test ili sve) briše zakazani zadatak, a rezultati ostaju. **Obriši** briše rezultate na serveru odmah, a na računalu odmah ili kad se spoji. Rezultati se ne brišu sami. Kad svi testovi isteknu, računalo samo ukloni zakazani zadatak.
+- **Zaustavi** (jedan test ili sve) briše zakazani zadatak, a rezultati ostaju. **Obriši** briše rezultate na serveru odmah, a na računalu odmah ili kad se spoji. Rezultati se ne brišu sami. Kad svi testovi isteknu, računalo samo ukloni zakazani zadatak (najkasnije 5 minuta nakon isteka).
+- Plugin dira samo svoj zadatak: `\MeshMaster Speedtest` u korijenskoj mapi Task Schedulera koji pokreće `C:\ProgramData\MeshMaster\speedtest\runner.ps1`. Tuđi zadatak istog imena ne briše niti prepisuje, nego javlja upozorenje.
 - Offline računala dobiju postavke kad se spoje.
 - Prije pokretanja prikazuje se procjena prometa. Ookla test troši onoliko koliko veza može (pri 100/100 Mbit/s oko 250 MB po mjerenju).
 

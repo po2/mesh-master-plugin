@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.2
+- Speedtest: plugin dira samo svoj zakazani zadatak. Traži se samo u korijenskoj mapi Task Schedulera (`\MeshMaster Speedtest`) i briše ili prepisuje samo ako pokreće `C:\ProgramData\MeshMaster\speedtest\runner.ps1`. Tuđi zadatak istog imena ostaje netaknut, a u stupcu „Stanje“ i u `runner.log` javlja se upozorenje.
+- Speedtest: vanjski programi (winget, schtasks, icacls) više ne prekidaju skriptu kad nešto ispišu u stderr. Prije je zbog toga instalacija preko wingeta mogla bespotrebno završiti greškom.
+- Ako se ne mogu postaviti prava na mapu speedtesta na računalu, postavljanje se prekida (skripta koja radi kao SYSTEM ne smije biti izmjenjiva običnim korisnicima).
+
 ## 0.6.1
 - Ispravak: u tabu Speedtest odabir računala nije se pamtio, pa je „Pokreni“ javljao „Odaberite računala.“
 

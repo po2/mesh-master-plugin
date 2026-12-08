@@ -239,7 +239,8 @@ function refresh() {
                 (n.op.warnings || []).forEach(function (w) { st += '<br /><span class="warn">' + esc(w) + '</span>'; });
                 if (n.op.status == 'running') busy = true;
             }
-            if (n.task) st += '<br /><span class="muted">Zakazani zadatak: ' + (n.task.exists ? (n.task.nextRun ? 'sljedeće ' + fmt(n.task.nextRun) : 'postoji') : 'nema') + '</span>';
+            if (n.task && n.task.exists && n.task.ours === false) st += '<br /><span class="err">U Task Scheduleru postoji tuđi zadatak „MeshMaster Speedtest“ (' + esc(n.task.foreign) + ') – plugin ga ne dira; preimenujte ga ili obrišite pa ponovno pokrenite speedtest.</span>';
+            else if (n.task) st += '<br /><span class="muted">Zakazani zadatak: ' + (n.task.exists ? (n.task.nextRun ? 'sljedeće ' + fmt(n.task.nextRun) : 'postoji') : 'nema') + '</span>';
             var last = n.cachedLast || n.remoteLast;
             if (n.remoteLast && (!n.cachedLast || n.remoteLast.t > n.cachedLast.t)) last = n.remoteLast;
             var cnt = n.cached + (n.remoteCount != null && n.remoteCount != n.cached ? ' <span class="muted">(na računalu ' + n.remoteCount + ')</span>' : '')

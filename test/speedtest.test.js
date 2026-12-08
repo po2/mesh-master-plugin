@@ -81,6 +81,19 @@ test('speedtest: agent script carries the parameters and the runner', () => {
     const runner = /FromBase64String\('([^']*)'\)\), \(New-Object/.exec(s)[1];
     assert.strictEqual(Buffer.from(runner, 'base64').toString('utf8'), RUNNER);
     assert.ok(/FromBase64String\(''\)\), \(New-Object/.test(ctlScript({ action: 'status' })), 'runner only sent for setup');
+    // scheduled task: only the root folder's task that runs our runner.ps1 is touched
+    const { TASKFUNCS } = require('../lib/speedtest-agent.js');
+    for (const script of [RUNNER, CTL]) {
+        assert.ok(script.includes(TASKFUNCS) && !script.includes('__TASKFUNCS__'));
+        assert.ok(!/Unregister-ScheduledTask -TaskName/.test(script), 'never deleted by name only');
+        assert.ok(!/schtasks\.exe \/(Delete|Create|Query) \/TN \$TaskName/.test(script), 'schtasks always with the root folder');
+    }
+    assert.ok(/Unregister-ScheduledTask -InputObject \$f\.task/.test(TASKFUNCS) && /if \(-not \$f\.ours\) \{ return \(ForeignMsg \$f\) \}/.test(TASKFUNCS));
+    assert.ok(/Get-ScheduledTask -TaskName \$TaskName -TaskPath '\\'/.test(TASKFUNCS));
+    assert.ok(/Register-ScheduledTask -TaskName \$TaskName -TaskPath '\\'/.test(CTL));
+    assert.ok(/\$Runner = Join-Path \$Dir 'runner\.ps1'/.test(RUNNER), 'the runner knows its own path');
+    // native programs never run with ErrorActionPreference Stop and redirected stderr
+    assert.ok(!/^\s*(\$r = )?(& )?(schtasks|icacls|& \$wg)[^\n]*2>&1/m.test(RUNNER + CTL));
 });
 
 test('speedtest: schedule, results in parts, stop, delete', async () => {
