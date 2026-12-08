@@ -1,6 +1,6 @@
 {
   "name": "meshcentral-meshmaster",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "description": "MeshCentral plugin: run scripts on remote devices and show the results in the MeshCentral UI",
   "scripts": {

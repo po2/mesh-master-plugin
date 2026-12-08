@@ -83,6 +83,12 @@
     <div class="row"><input id="toolFile" type="file" accept=".zip,.exe" /> <input type="button" value="Učitaj na server" onclick="uploadTool()" /> <span id="toolMsg"></span></div>
 </div>
 
+<div class="sec">
+    <b>iperf3</b> <span id="iperfTool" class="muted"></span>
+    <div class="row muted">Za test „iperf3“ treba vaš iperf3 server (npr. na Linuxu: <code>iperf3 -s</code>, zadani port 5201; server odjednom radi samo jedno mjerenje, pa računalo kod zauzetog servera pokuša ponovno). Računalo iperf3 klijent prvo pokuša instalirati preko wingeta (paket ar51an.iPerf3), a ako to ne uspije, preuzima ga s MeshCentral servera: učitajte ovdje .zip s iperf3.exe i pripadnim DLL datotekama (npr. s github.com/ar51an/iperf3-win-builds) ili samo iperf3.exe.</div>
+    <div class="row"><input id="iperfFile" type="file" accept=".zip,.exe" /> <input type="button" value="Učitaj na server" onclick="uploadTool('iperf')" /> <span id="iperfMsg"></span></div>
+</div>
+
 <script>
 "use strict";
 function panelTitle() { try { if (window.top !== window) { var t = window.top.document.getElementById('p43title'); if (t) t.textContent = 'Mesh Master'; } } catch (ex) { } }
@@ -91,7 +97,7 @@ try { window.sessionStorage.setItem('meshmasterTab', 'speedtest'); } catch (ex) 
 var BASE = 'pluginadmin.ashx?pin=meshmaster';
 var pcs = [], checked = {}, data = { nodes: [] }, graph = null, pollTimer = null;
 var COLORS = ['#1f6fb4', '#2ca02c', '#9467bd', '#ff7f0e', '#8c564b', '#17becf', '#e377c2', '#7f7f7f', '#bcbd22', '#0b3d6b'];
-var TYPES = [['ookla', 'Ookla speedtest.net'], ['mesh', 'Mesh server'], ['ping', 'Ping'], ['httpdown', 'HTTP download'], ['httpup', 'HTTP upload']];
+var TYPES = [['ookla', 'Ookla speedtest.net'], ['mesh', 'Mesh server'], ['ping', 'Ping'], ['httpdown', 'HTTP download'], ['httpup', 'HTTP upload'], ['iperf', 'iperf3']];
 var OP = { running: 'u tijeku', queued: 'čeka spajanje', done: 'gotovo', error: 'greška' };
 
 function esc(s) { if (s == null) return ''; return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
@@ -110,6 +116,7 @@ function label(t) {
         case 'ping': return 'Ping ' + t.target;
         case 'httpdown': return 'HTTP download ' + t.url;
         case 'httpup': return 'HTTP upload ' + t.url;
+        case 'iperf': return 'iperf3 ' + t.target + ':' + t.port + ' (' + (t.proto == 'udp' ? 'UDP ' + t.bw + ' Mbit/s' : 'TCP' + (t.streams > 1 ? ', ' + t.streams + ' veze' : '')) + ', ' + ({ down: 'download', up: 'upload', both: 'download + upload' }[t.dir] || t.dir) + ', ' + t.dur + ' s)';
     }
     return t.type;
 }
@@ -163,6 +170,17 @@ function testType(id) {
         case 'mesh': h = 'veličina: <select class="size" onchange="estimate()">' + sizes([1, 5, 10, 25], 10) + '</select> <span class="muted">download + upload prema MeshCentral serveru</span>'; break;
         case 'ping': h = 'adresa: <input class="target" type="text" style="width:160px" value="8.8.8.8" /> <span class="muted">prekid = 3 ili više izgubljenih pingova zaredom</span>'; break;
         case 'httpdown': h = 'URL datoteke: <input class="url" type="text" placeholder="https://..." /> najviše <select class="size" onchange="estimate()">' + sizes([1, 5, 10, 25, 50, 100], 25) + '</select>'; break;
+        case 'iperf': {
+            var last = (data && data.iperfLast) || {};
+            h = 'server: <input class="target" type="text" style="width:150px" placeholder="IP adresa ili domena" value="' + esc(last.target || '') + '" />'
+                + ' port <input class="port" type="number" min="1" max="65535" style="width:70px" value="' + esc(last.port || 5201) + '" />'
+                + ' <select class="proto" onchange="iperfProto(\'' + id + '\')"><option value="tcp">TCP</option><option value="udp">UDP</option></select>'
+                + ' <span class="pTcp"><select class="streams"><option value="1">1 veza</option><option value="4">4 paralelne veze</option><option value="8">8 paralelnih veza</option></select></span>'
+                + '<span class="pUdp" style="display:none">brzina <input class="bw" type="number" min="1" max="1000" value="50" style="width:60px" oninput="estimate()" /> Mbit/s</span>'
+                + ' <select class="dir" onchange="estimate()"><option value="both">download + upload</option><option value="down">download</option><option value="up">upload</option></select>'
+                + ' <select class="dur" onchange="estimate()"><option value="5">5 s</option><option value="10" selected>10 s</option><option value="30">30 s</option></select>';
+            break;
+        }
         case 'httpup': h = 'URL (prima POST): <input class="url" type="text" placeholder="https://..." /> veličina <select class="size" onchange="estimate()">' + sizes([1, 5, 10, 25], 10) + '</select>'; break;
     }
     tr.querySelector('.params').innerHTML = h;
@@ -170,17 +188,23 @@ function testType(id) {
     tr.querySelector('.ivPing').style.display = (t == 'ping') ? '' : 'none';
     estimate();
 }
+function iperfProto(id) {
+    var tr = document.getElementById(id), udp = tr.querySelector('.proto').value == 'udp';
+    tr.querySelector('.pTcp').style.display = udp ? 'none' : '';
+    tr.querySelector('.pUdp').style.display = udp ? '' : 'none';
+    estimate();
+}
 function readTests() {
     var out = [];
     var rows = document.querySelectorAll('#tests tr');
     for (var i = 0; i < rows.length; i++) {
         var r = rows[i], v = function (c) { var e = r.querySelector('.' + c); return e ? e.value : undefined; };
-        out.push({ type: v('type'), interval: v('interval'), days: v('days'), serverId: v('serverId'), size: v('size'), target: v('target'), url: v('url') });
+        out.push({ type: v('type'), interval: v('interval'), days: v('days'), serverId: v('serverId'), size: v('size'), target: v('target'), url: v('url'), port: v('port'), proto: v('proto'), streams: v('streams'), bw: v('bw'), dir: v('dir'), dur: v('dur') });
     }
     return out;
 }
 function estimate() {
-    var tests = readTests(), pcsN = selectedPcs().length, mb = 0, runs = 0, ookla = 0, pings = 0, h;
+    var tests = readTests(), pcsN = selectedPcs().length, mb = 0, runs = 0, ookla = 0, pings = 0, iperfMb = 0, iperfTcp = false, h;
     document.getElementById('pcCount').textContent = 'odabrano: ' + pcsN;
     tests.forEach(function (t) {
         if (t.type == 'ping') { pings += (parseInt(t.days, 10) || 0) * 86400; return; }
@@ -188,12 +212,19 @@ function estimate() {
         runs += n;
         var s = parseInt(t.size, 10) || 0;
         if (t.type == 'mesh') mb += n * 2 * s; else if (t.type == 'httpdown' || t.type == 'httpup') mb += n * s; else if (t.type == 'ookla') ookla += n;
+        else if (t.type == 'iperf') {
+            // TCP: as fast as the line goes (counted at 100 Mbit/s); UDP: the set rate
+            var dirs = t.dir == 'both' ? 2 : 1, rate = t.proto == 'udp' ? (parseInt(t.bw, 10) || 0) : 100;
+            iperfMb += n * dirs * rate * (parseInt(t.dur, 10) || 10) / 8;
+            if (t.proto != 'udp') iperfTcp = true;
+        }
     });
     if (tests.length == 0) { document.getElementById('estimate').innerHTML = ''; return; }
     h = 'Po računalu: ' + (runs ? runs.toLocaleString('hr-HR') + ' mjerenja brzine' : '');
     if (pings) h += (runs ? '; ' : '') + 'neprekidni ping: ' + pings.toLocaleString('hr-HR') + ' pingova (zanemariv promet)';
     if (mb) h += ', promet testova ≈ ' + (mb / 1024).toLocaleString('hr-HR', { maximumFractionDigits: 1 }) + ' GB';
     if (ookla) h += '; Ookla: ' + ookla.toLocaleString('hr-HR') + ' mjerenja, promet ovisi o brzini veze (pri 100/100 Mbit/s oko 250 MB po mjerenju ≈ ' + Math.round(ookla * 250 / 1024).toLocaleString('hr-HR') + ' GB)';
+    if (iperfMb) h += '; iperf3: ≈ ' + (iperfMb / 1024).toLocaleString('hr-HR', { maximumFractionDigits: 1 }) + ' GB' + (iperfTcp ? ' (TCP računato pri 100 Mbit/s; troši koliko veza može)' : '');
     if (mb && document.getElementById('meshUrl').value && tests.some(function (t) { return t.type == 'mesh'; })) h += '. Test „Mesh server“ opterećuje i vezu MeshCentral servera.';
     document.getElementById('estimate').innerHTML = h;
 }
@@ -290,6 +321,7 @@ function refresh() {
         savedMeshUrl = d.meshUrl || '';
         if (!mu.value) mu.value = savedMeshUrl || new URL('meshmaster-speedtest/', location.href).href;
         meshUrlState();
+        document.getElementById('iperfTool').innerHTML = d.iperfTool ? '– na serveru: ' + (d.iperfTool.kind == 'zip' ? '.zip, ' : 'iperf3.exe, ') + Math.round(d.iperfTool.size / 1024) + ' KB, učitan ' + fmt(d.iperfTool.time) : '– nije učitan na server';
         document.getElementById('tool').innerHTML = d.tool ? '– na serveru: ' + Math.round(d.tool.size / 1024) + ' KB, učitan ' + fmt(d.tool.time) : '– nije učitan na server';
         var now = Date.now(), busy = false;
         var h = '<tr><th>Računalo</th><th>Grupa</th><th>Testovi</th><th>Zadnje mjerenje</th><th>Mjerenja</th><th>Stanje</th><th>Akcije</th></tr>';
@@ -355,11 +387,11 @@ function del(id) {
 
 // ------------------------------------------------------------------ upload speedtest.exe
 
-function uploadTool() {
-    var f = document.getElementById('toolFile').files[0], m = document.getElementById('toolMsg');
+function uploadTool(kind) {
+    var f = document.getElementById(kind == 'iperf' ? 'iperfFile' : 'toolFile').files[0], m = document.getElementById(kind == 'iperf' ? 'iperfMsg' : 'toolMsg');
     if (!f) { m.innerHTML = '<span class="err">Odaberite datoteku.</span>'; return; }
     m.innerHTML = 'Učitavam...';
-    fetch('meshmaster-speedtest/tool', { method: 'POST', credentials: 'same-origin', headers: { 'X-MeshMaster': '1', 'Content-Type': 'application/octet-stream' }, body: f })
+    fetch('meshmaster-speedtest/tool' + (kind == 'iperf' ? '?kind=iperf' : ''), { method: 'POST', credentials: 'same-origin', headers: { 'X-MeshMaster': '1', 'Content-Type': 'application/octet-stream' }, body: f })
         .then(function (r) { return r.json().catch(function () { return { error: 'HTTP ' + r.status }; }); })
         .then(function (r) { m.innerHTML = r.error ? '<span class="err">' + esc(r.error) + '</span>' : '<span class="ok">Učitano (' + Math.round(r.size / 1024) + ' KB).</span>'; refresh(); })
         .catch(function (e) { m.innerHTML = '<span class="err">' + esc(e) + '</span>'; });
@@ -403,7 +435,7 @@ function buildSeries(d, from, to) {
     return order.map(function (id) {
         var t = tests[id], rows = by[id];
         rows.sort(function (a, b) { return a[0] - b[0]; });
-        var lbl = t ? t.label : ({ ookla: 'Ookla', mesh: 'Mesh server', ping: 'Ping', httpdown: 'HTTP download', httpup: 'HTTP upload' }[rows[0][9]] || rows[0][9]) + ' (završen)';
+        var lbl = t ? t.label : ({ ookla: 'Ookla', mesh: 'Mesh server', ping: 'Ping', httpdown: 'HTTP download', httpup: 'HTTP upload', iperf: 'iperf3' }[rows[0][9]] || rows[0][9]) + ' (završen)';
         return { id: id, label: lbl, interval: (t && t.interval) || 60, rows: rows };
     });
 }
@@ -519,8 +551,8 @@ function drawGraph() {
         var down = [], up = [], p = [];
         s.rows.forEach(function (r) {
             if (r[2] === 0) fails.push({ t: r[0], s: s, err: r[8] });
-            if (r[3] != null) down.push([r[0], r[3]]);
-            if (r[4] != null) up.push([r[0], r[4]]);
+            if (r[3] != null) down.push([r[0], r[3], r]);
+            if (r[4] != null) up.push([r[0], r[4], r]);
             if (r[5] != null) p.push([r[0], r[5], r[6], r[7]]);
         });
         if (down.length) speed.push({ s: s, pts: down, name: 'download' });
@@ -631,7 +663,8 @@ function chart(elId, title, lines, fails, bands, tmin, tmax, unit, H, minMax) {
             var line = '<div><span style="color:' + l.s.color + '">■</span> ' + esc(l.s.label);
             if (l.bar) line += ': <b>' + n1(p[1]) + ' %</b> <span class="muted">(' + p[2] + ' od ' + p[3] + ')</span>';
             else if (l.area) line += ': <b>' + n1(p[1]) + ' ms</b> <span class="muted">(min ' + n1(p[4]) + ', max ' + n1(p[5]) + (p[2] != null ? ', jitter ' + n1(p[2]) : '') + (p[3] ? ', gubitak ' + n1(p[3]) + ' %' : '') + ')</span>' + (p[6] ? ' <span class="warn">za vrijeme testa brzine</span>' : '');
-            else line += (l.name != 'ping' ? ' ' + l.name : '') + ': <b>' + n1(p[1]) + unit + '</b>' + (l.name == 'ping' && p[2] != null ? ' · jitter ' + n1(p[2]) + ' ms' : '') + (l.name == 'ping' && p[3] != null ? ' · gubitak ' + n1(p[3]) + ' %' : '');
+            else line += (l.name != 'ping' ? ' ' + l.name : '') + ': <b>' + n1(p[1]) + unit + '</b>' + (l.name == 'ping' && p[2] != null ? ' · jitter ' + n1(p[2]) + ' ms' : '') + (l.name == 'ping' && p[3] != null ? ' · gubitak ' + n1(p[3]) + ' %' : '')
+                + (l.name != 'ping' && p[2] && p[2][9] == 'iperf' ? (p[2][5] == null && p[2][6] != null ? ' · jitter ' + n1(p[2][6]) + ' ms' : '') + (p[2][5] == null && p[2][7] != null ? ' · gubitak ' + n1(p[2][7]) + ' %' : '') + (p[2][10] != null ? ' · retransmisije ' + p[2][10] : '') : '');
             h += line + '</div>';
         });
         fails.forEach(function (f) { if (Math.abs(f.t - t) <= px1 * 4) { if (best == null) best = f.t; h += '<div class="err">✕ ' + esc(f.s.label) + ': ' + esc(f.err || 'greška') + '</div>'; } });

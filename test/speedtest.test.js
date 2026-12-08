@@ -314,3 +314,90 @@ test('speedtest: endpoints for the computers', async () => {
     assert.ok(e.st._exeFrom(exe).equals(exe));
     assert.strictEqual(e.st._exeFrom(Buffer.from('nesto drugo')), null);
 });
+
+// a stored zip: local headers, central directory, end record
+function makeZip(files) {
+    const locals = [], central = []; let off = 0;
+    for (const [n, data] of files) {
+        const name = Buffer.from(n);
+        const h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt32LE(data.length, 18); h.writeUInt32LE(data.length, 22); h.writeUInt16LE(name.length, 26);
+        const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt32LE(data.length, 20); c.writeUInt32LE(data.length, 24); c.writeUInt16LE(name.length, 28); c.writeUInt32LE(off, 42);
+        locals.push(h, name, data); central.push(c, name);
+        off += 30 + name.length + data.length;
+    }
+    const cd = Buffer.concat(central), end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(off, 16);
+    return Buffer.concat(locals.concat([cd, end]));
+}
+
+test('speedtest: iperf3', async () => {
+    const e = env();
+    const { cleanTests, testLabel } = e.st._internal;
+    const now = Date.parse('2026-12-08T10:00:00Z');
+    const base = { type: 'iperf', interval: 15, days: 7, target: 'iperf.firma.hr', port: '5201', dur: '10', dir: 'both', proto: 'tcp', streams: '4' };
+    let c = cleanTests([base, Object.assign({}, base, { proto: 'udp', bw: '50', dir: 'down', dur: '5' })], now);
+    assert.ifError(c.error);
+    assert.deepStrictEqual([c.tests[0].port, c.tests[0].streams, c.tests[0].bw, c.tests[0].sig], [5201, 4, undefined, 'iperf|iperf.firma.hr:5201|tcp']);
+    assert.deepStrictEqual([c.tests[1].bw, c.tests[1].streams, c.tests[1].sig], [50, undefined, 'iperf|iperf.firma.hr:5201|udp'], 'TCP and UDP to the same server are two tests');
+    assert.strictEqual(testLabel(c.tests[0]), 'iperf3 iperf.firma.hr (TCP, 4 veze, download + upload, 10 s)');
+    assert.strictEqual(testLabel(Object.assign({}, c.tests[1], { port: 5202 })), 'iperf3 iperf.firma.hr:5202 (UDP 50 Mbit/s, download, 5 s)');
+    assert.strictEqual(cleanTests([Object.assign({}, base, { target: '10.7.90.25', port: '' })], now).tests[0].port, 5201, 'default port');
+    const bad = (x) => cleanTests([Object.assign({}, base, x)], now).error;
+    for (const x of [{ target: '' }, { target: 'a b' }, { target: '1.1.1.1;calc' }, { port: '70000' }, { port: '0' }, { dur: '7' }, { dir: 'x' }, { streams: '3' }, { proto: 'udp', bw: '0' }, { proto: 'udp', bw: '5000' }]) assert.ok(bad(x), JSON.stringify(x));
+
+    // the form remembers the last server
+    e.webserver.wsagents['node//win1'] = {};
+    e.agents['node//win1'] = () => status({});
+    post(e, { api: 'stschedule', nodeids: 'node//win1', tests: JSON.stringify([Object.assign({}, base, { target: '10.7.90.25', port: '5202' })]), meshUrl: 'https://mesh.firma.hr/meshmaster-speedtest/' });
+    await wait();
+    const st = JSON.parse(get(e, { api: 'st' }).body);
+    assert.deepStrictEqual(st.iperfLast, { target: '10.7.90.25', port: 5202 });
+    assert.strictEqual(st.iperfTool, null);
+    const setup = e.sent[0];
+    assert.strictEqual(setup.params.iperfUrl, 'https://mesh.firma.hr/meshmaster-speedtest/iperf3?key=' + setup.params.key);
+    assert.ok(/'iperf' \{ RunIperf \$t \$row \}/.test(require('../lib/speedtest-agent.js').RUNNER));
+    assert.ok(/InstallIperf/.test(setup.script) && /ar51an\.iPerf3/.test(setup.script));
+
+    // upload: exe or a zip with iperf3.exe (kept whole, the DLLs are needed), then served to the computers
+    const routes = {};
+    e.plugin.hook_setupHttpHandlers({ app: { get: (u, f) => { routes['GET ' + u] = f; }, post: (u, f) => { routes['POST ' + u] = f; } } });
+    const { EventEmitter } = require('events');
+    const upload = (buf, kind) => new Promise((resolve) => {
+        const req = new EventEmitter(); const res = fakeRes();
+        Object.assign(req, { query: kind ? { kind } : {}, headers: { 'x-meshmaster': '1' }, session: { userid: 'user//admin' }, destroy() { } });
+        res.json = (o) => { res.body = o; resolve(res); };
+        routes['POST /meshmaster-speedtest/tool'](req, res);
+        req.emit('data', buf); req.emit('end');
+    });
+    const mz = Buffer.concat([Buffer.from('MZ'), Buffer.alloc(100, 1)]);
+    const zip = makeZip([['iperf-3.19.1-win64/iperf3.exe', mz], ['iperf-3.19.1-win64/cygwin1.dll', Buffer.alloc(50, 2)]]);
+    assert.strictEqual(e.st._iperfKind(zip), 'zip');
+    assert.strictEqual(e.st._iperfKind(makeZip([['speedtest.exe', mz]])), null);
+    let r = await upload(Buffer.from('nesto'), 'iperf');
+    assert.strictEqual(r.code, 400);
+    r = await upload(zip, 'iperf');
+    assert.deepStrictEqual(r.body, { ok: true, size: zip.length, kind: 'zip' });
+    assert.strictEqual(JSON.parse(get(e, { api: 'st' }).body).iperfTool.kind, 'zip');
+    assert.ok(!fs.existsSync(path.join(e.datapath, 'meshmaster-speedtest', 'speedtest.exe')), 'the Ookla tool is not touched');
+    const key = setup.params.key;
+    const dl = (k) => new Promise((resolve) => {
+        const chunks = [], out = new (require('stream').Writable)({ write(c, enc, cb) { chunks.push(c); cb(); } });
+        Object.assign(out, fakeRes());
+        out.on('finish', () => resolve(Buffer.concat(chunks)));
+        out.sendStatus = (c) => resolve(c);
+        routes['GET /meshmaster-speedtest/iperf3']({ query: { key: k } }, out);
+    });
+    assert.strictEqual(await dl('wrong'), 403);
+    assert.ok((await dl(key)).equals(zip));
+    r = await upload(mz, 'iperf');
+    assert.strictEqual(r.body.kind, 'exe');
+    assert.ok((await dl(key)).equals(mz), 'a new upload replaces the zip');
+
+    // results: CSV with retransmits, graph rows
+    const rows = [{ t: '2026-12-08T10:00:00.000Z', id: c.tests[0].id, type: 'iperf', ok: true, down: 93.5, up: 41.2, retr: 17, srv: '10.7.90.25:5202' }];
+    fs.writeFileSync(e.st._internal.cacheFile('node//win1'), rows.map((x) => JSON.stringify(x)).join('\n') + '\n');
+    const lines = get(e, { api: 'stcsv', id: 'node//win1' }).body.split('\r\n');
+    assert.ok(lines[0].includes(';TCP retransmisije;Greška'));
+    assert.ok(lines[1].includes(';iperf3 10.7.90.25:5202;Da;93,5;41,2;') && lines[1].endsWith(';17;'), lines[1]);
+    assert.strictEqual(JSON.parse(get(e, { api: 'strows', id: 'node//win1' }).body).rows[0][10], 17);
+});

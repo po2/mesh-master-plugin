@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0
+- Speedtest: novi test **iperf3** prema vašem iperf3 serveru. U sučelju se upisuje IP adresa ili domena i port (zadano 5201), a zadnji upisani server se pamti. Bira se TCP (1, 4 ili 8 paralelnih veza) ili UDP zadanom brzinom (1 – 1000 Mbit/s), smjer (download, upload ili oboje) i trajanje mjerenja (5, 10 ili 30 s), uz interval 5 – 60 min kroz najviše 30 dana kao ostali testovi.
+- Bilježi se brzina, za TCP broj retransmisija, a za UDP jitter i gubitak paketa. Rezultati su u grafu brzine (vrijednosti u oblačiću) i u CSV-u (novi stupac „TCP retransmisije“).
+- Ako je iperf3 server zauzet drugim mjerenjem, računalo pokuša ponovno nakon 10 – 60 s, najviše 5 puta.
+- iperf3 klijent se na računalo instalira preko wingeta (ar51an.iPerf3), a ako to ne uspije, preuzima se s MeshCentral servera. U tabu Speedtest može se učitati .zip s iperf3.exe i DLL datotekama ili samo iperf3.exe.
+
 ## 0.8.0
 - Speedtest graf: novi rasponi 15 min, 30 min, 1 h, 3 h, 6 h, 12 h i 15 dana (uz 24 h, 3, 7, 30 dana i sve). Ako su zadnji preuzeti podaci stariji, to piše ispod grafa.
 - Označavanje razdoblja: povucite mišem preko bilo kojeg grafa i svi grafovi te sažetak pinga prikazuju samo to razdoblje. Unutar njega može se ponovno označavati. „Prikaži sve“ ili dvoklik vraća odabrani raspon.
