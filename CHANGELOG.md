@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.0
+- Speedtest graf: novi rasponi 15 min, 30 min, 1 h, 3 h, 6 h, 12 h i 15 dana (uz 24 h, 3, 7, 30 dana i sve). Ako su zadnji preuzeti podaci stariji, to piše ispod grafa.
+- Označavanje razdoblja: povucite mišem preko bilo kojeg grafa i svi grafovi te sažetak pinga prikazuju samo to razdoblje. Unutar njega može se ponovno označavati. „Prikaži sve“ ili dvoklik vraća odabrani raspon.
+- **Preuzmi PNG**: slika onoga što je trenutno prikazano (naziv računala i razdoblje, legenda, sažetak pinga, svi grafovi), u dvostrukoj rezoluciji.
+
 ## 0.7.2
 - Speedtest: u stupcu „Zadnje mjerenje“ za neprekidni ping prikazuje se zadnja preuzeta minuta po adresi (prosjek i gubitak paketa), a u stupcu „Mjerenja“ koliko je ping praćen i broj prekida. Prije su ti stupci brojali samo testove brzine, pa je za ping pisalo „još nema“ i „0“.
 - Graf počinje tamo gdje počinju podaci (najmanje 15 minuta), pa se vidi i ping koji radi tek nekoliko minuta. Kad je točaka malo, crtaju se i točke.

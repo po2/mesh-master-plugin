@@ -33,6 +33,8 @@
     .test { white-space: nowrap; }
     .chart { position: relative; margin: 6px 0 14px; }
     .chart svg { display: block; width: 100%; }
+    .chart .hit { cursor: crosshair; }
+    #zoomInfo { margin-left: 8px; }
     .tip { position: absolute; pointer-events: none; background: rgba(255,255,255,.96); border: 1px solid #999; border-radius: 3px; padding: 4px 6px; font-size: 12px; white-space: nowrap; display: none; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
     .legend span { display: inline-block; margin-right: 14px; white-space: nowrap; }
     .legend i { display: inline-block; width: 18px; height: 0; border-top: 3px solid; vertical-align: middle; margin-right: 4px; }
@@ -63,8 +65,10 @@
 
 <div class="sec" id="graphBox" style="display:none">
     <b id="gTitle"></b> &nbsp;
-    <select id="range" onchange="drawGraph()"><option value="1">zadnja 24 sata</option><option value="3">zadnja 3 dana</option><option value="7" selected>zadnjih 7 dana</option><option value="30">zadnjih 30 dana</option><option value="0">sve</option></select>
-    &nbsp; CSV: <a id="gCsv">brzina</a>, <a id="gCsvP">ping</a>, <a id="gCsvO">prekidi</a> · <a onclick="closeGraph()">zatvori</a>
+    <select id="range" onchange="graph.zoom = null; drawGraph()"><option value="15">zadnjih 15 min</option><option value="30">zadnjih 30 min</option><option value="60">zadnji 1 sat</option><option value="180">zadnja 3 sata</option><option value="360">zadnjih 6 sati</option><option value="720">zadnjih 12 sati</option><option value="1440">zadnja 24 sata</option><option value="4320">zadnja 3 dana</option><option value="10080" selected>zadnjih 7 dana</option><option value="21600">zadnjih 15 dana</option><option value="43200">zadnjih 30 dana</option><option value="0">sve</option></select>
+    <span id="zoomInfo"></span>
+    &nbsp; <input type="button" value="Preuzmi PNG" onclick="savePng()" /> &nbsp; CSV: <a id="gCsv">brzina</a>, <a id="gCsvP">ping</a>, <a id="gCsvO">prekidi</a> · <a onclick="closeGraph()">zatvori</a>
+    <div class="muted" style="font-size:12px">Povucite mišem preko grafa za prikaz samo tog razdoblja (dvoklik vraća cijeli raspon).</div>
     <div class="legend" id="legend"></div>
     <div id="pingSummary"></div>
     <div class="chart" id="speedChart"></div>
@@ -366,7 +370,7 @@ function uploadTool() {
 function openGraph(id) {
     get('strows', '&id=' + encodeURIComponent(id)).then(function (d) {
         if (d.error) { document.getElementById('msg2').innerHTML = ' <span class="err">' + esc(d.error) + '</span>'; return; }
-        graph = { id: id, d: d };
+        graph = { id: id, d: d, zoom: (graph && graph.id == id) ? graph.zoom : null };
         document.getElementById('graphBox').style.display = '';
         document.getElementById('gTitle').textContent = 'Graf – ' + d.name;
         document.getElementById('gCsv').href = BASE + '&api=stcsv&id=' + encodeURIComponent(id);
@@ -388,11 +392,11 @@ function waitGraph(id) {
 }
 
 // series of one speed test: rows [t, id, ok, down, up, ping, jit, loss, err, type]
-function buildSeries(d, from) {
+function buildSeries(d, from, to) {
     var tests = {}, by = {}, order = [];
     d.tests.forEach(function (t) { tests[t.id] = t; });
     d.rows.forEach(function (r) {
-        if (r[0] < from) return;
+        if (r[0] < from || r[0] > to) return;
         if (!by[r[1]]) { by[r[1]] = []; order.push(r[1]); }
         by[r[1]].push(r);
     });
@@ -405,11 +409,11 @@ function buildSeries(d, from) {
 }
 
 // continuous ping: minutes [m, id, n, lost, avg, min, max, jit, load] merged into buckets of bucketMs
-function buildPing(d, from, bucketMs) {
+function buildPing(d, from, to, bucketMs) {
     var tests = {}, by = {}, order = [];
     d.tests.forEach(function (t) { tests[t.id] = t; });
     d.pm.forEach(function (r) {
-        if (r[0] < from) return;
+        if (r[0] < from || r[0] > to) return;
         if (!by[r[1]]) { by[r[1]] = { minutes: [], b: {} }; order.push(r[1]); }
         var x = by[r[1]];
         x.minutes.push(r);
@@ -425,9 +429,9 @@ function buildPing(d, from, bucketMs) {
     });
     // outages (and one still going on, from the computer's last state)
     var outs = {};
-    d.out.forEach(function (o) { if (o[1] >= from) (outs[o[2]] = outs[o[2]] || []).push({ from: o[0], to: o[1], dur: o[3], open: o[4] }); });
+    d.out.forEach(function (o) { if (o[1] >= from && o[0] <= to) (outs[o[2]] = outs[o[2]] || []).push({ from: o[0], to: o[1], dur: o[3], open: o[4] }); });
     ((d.pinger && d.pinger.targets) || []).forEach(function (t) {
-        if (t.outFrom) { (outs[t.id] = outs[t.id] || []).push({ from: Date.parse(t.outFrom), to: Date.parse(d.pinger.t), dur: (Date.parse(d.pinger.t) - Date.parse(t.outFrom)) / 1000, now: true }); if (order.indexOf(t.id) < 0 && by[t.id]) order.push(t.id); }
+        if (t.outFrom && Date.parse(d.pinger.t) >= from && Date.parse(t.outFrom) <= to) { (outs[t.id] = outs[t.id] || []).push({ from: Date.parse(t.outFrom), to: Date.parse(d.pinger.t), dur: (Date.parse(d.pinger.t) - Date.parse(t.outFrom)) / 1000, now: true }); if (order.indexOf(t.id) < 0 && by[t.id]) order.push(t.id); }
     });
     return order.map(function (id) {
         var t = tests[id], x = by[id];
@@ -436,7 +440,7 @@ function buildPing(d, from, bucketMs) {
     });
 }
 
-function pingSummary(series, from) {
+function pingSummary(series, from, to) {
     if (series.length == 0) return '';
     var h = '<table><tr><th>Ping</th><th>Praćeno</th><th>Dostupnost</th><th>Prekida</th><th>Najdulji prekid</th><th>Ukupno bez veze</th><th>Gubitak paketa</th><th>Ping prosjek / min / max</th><th>Jitter</th></tr>';
     series.forEach(function (s) {
@@ -450,7 +454,7 @@ function pingSummary(series, from) {
             if (r[7] != null) { js += r[7]; jn++; }
         });
         var down = 0, longest = 0;
-        s.outages.forEach(function (o) { var d = (Math.min(o.to, Date.now()) - Math.max(o.from, from)) / 1000; if (d > 0) down += d; if (o.dur > longest) longest = o.dur; });
+        s.outages.forEach(function (o) { var d = (Math.min(o.to, to, Date.now()) - Math.max(o.from, from)) / 1000; if (d > 0) down += d; if (o.dur > longest) longest = o.dur; });
         var avail = n ? Math.max(0, 100 * (1 - down / n)) : null;   // one ping per second: n = seconds watched
         h += '<tr><td><span style="color:' + s.color + '">■</span> ' + esc(s.label) + '</td><td>' + dur(n) + '</td>'
             + '<td><b class="' + (avail != null && avail < 99.9 ? 'err' : 'ok') + '">' + (avail == null ? '–' : avail.toLocaleString('hr-HR', { maximumFractionDigits: 3 }) + ' %') + '</b></td>'
@@ -463,28 +467,33 @@ function pingSummary(series, from) {
 
 function drawGraph() {
     if (!graph) return;
-    var d = graph.d, days = parseInt(document.getElementById('range').value, 10), now = Date.now();
-    var from = days ? now - days * 86400000 : 0;
-    var series = buildSeries(d, from);
+    var d = graph.d, mins = parseInt(document.getElementById('range').value, 10), now = Date.now();
+    var from = mins ? now - mins * 60000 : 0, to = Infinity, z = graph.zoom;
+    if (z) { from = z.from; to = z.to; }
+    document.getElementById('zoomInfo').innerHTML = z ? 'Odabrano: <b>' + esc(period(z.from, z.to)) + '</b> <input type="button" value="Prikaži sve" onclick="graph.zoom = null; drawGraph()" />' : '';
+    var series = buildSeries(d, from, to);
     // time axis
     var times = [];
     series.forEach(function (s) { times.push(s.rows[0][0], s.rows[s.rows.length - 1][0]); });
-    d.pm.forEach(function (r) { if (r[0] >= from) { times.push(r[0]); } });
+    d.pm.forEach(function (r) { if (r[0] >= from && r[0] <= to) { times.push(r[0]); } });
     if (times.length == 0) {
         ['speedChart', 'pingChart', 'lossChart'].forEach(function (x) { document.getElementById(x).innerHTML = ''; });
         document.getElementById('pingSummary').innerHTML = '';
         document.getElementById('legend').innerHTML = '';
-        document.getElementById('speedChart').innerHTML = '<div class="muted">Nema mjerenja u odabranom razdoblju. Kliknite „Osvježi“ kod računala da se preuzmu novi rezultati.</div>';
+        var lastAll = Math.max.apply(null, d.rows.map(function (r) { return r[0]; }).concat(d.pm.map(function (r) { return r[0]; }), [0]));
+        document.getElementById('speedChart').innerHTML = '<div class="muted">Nema mjerenja u odabranom razdoblju' + (lastAll ? ' (zadnji preuzeti podaci su od ' + esc(fmt(lastAll)) + ')' : '') + '. Kliknite „Osvježi“ kod računala da se preuzmu novi rezultati.</div>';
         document.getElementById('gNote').textContent = '';
         return;
     }
     // the axis starts where the data starts (if that is later than the chosen range), at least 15 minutes
-    var dmin = Math.min.apply(null, times), tmax = days ? now : Math.max.apply(null, times) + 60000;
+    var dmin = Math.min.apply(null, times), tmax = mins ? now : Math.max.apply(null, times) + 60000;
     var tmin = Math.max(from, dmin - Math.max(60000, (tmax - dmin) * 0.02));
     if (tmax - tmin < 900000) tmin = tmax - 900000;
+    if (z) { tmin = z.from; tmax = z.to; }
+    graph.tmin = tmin; graph.tmax = tmax;
     var pw = Math.max((document.getElementById('pingChart').clientWidth || 900) - 64, 300);
     var bucketMs = Math.max(1, Math.ceil((tmax - tmin) / pw / 60000)) * 60000;
-    var pings = buildPing(d, from, bucketMs);
+    var pings = buildPing(d, from, to, bucketMs);
     var ci = 0;
     series.forEach(function (s) { s.color = COLORS[ci++ % COLORS.length]; });
     pings.forEach(function (s) { s.color = COLORS[ci++ % COLORS.length]; });
@@ -499,7 +508,7 @@ function drawGraph() {
     if (series.length) lg += '<span><i style="border-color:#d62728;border-top-width:6px;width:4px"></i>neuspjelo mjerenje brzine</span>';
     if (pings.length) lg += '<span><i style="border-color:rgba(214,39,40,.35);border-top-width:10px"></i>prekid veze (ping)</span>';
     document.getElementById('legend').innerHTML = lg;
-    document.getElementById('pingSummary').innerHTML = pingSummary(pings, from);
+    document.getElementById('pingSummary').innerHTML = pingSummary(pings, z ? from : tmin, z ? to : tmax);
 
     // outages shown on every chart
     var bands = [];
@@ -534,7 +543,9 @@ function drawGraph() {
     if (loss.length) chart('lossChart', 'Gubitak paketa (%)', loss, [], bands, tmin, tmax, ' %', 140, 5);
     else document.getElementById('lossChart').innerHTML = '';
     var total = series.reduce(function (a, s) { return a + s.rows.length; }, 0);
-    document.getElementById('gNote').textContent = (total ? total + ' mjerenja brzine u prikazu, od toga neuspjelih: ' + fails.length + '. ' : '')
+    var dmax = Math.max.apply(null, times), late = now - dmax;
+    var stale = (!z && mins && mins <= 720 && late > 5 * 60000) ? 'Zadnji preuzeti podaci su od ' + fmt(dmax) + ' – za novije kliknite „Osvježi“ kod računala. ' : '';
+    document.getElementById('gNote').textContent = stale + (total ? total + ' mjerenja brzine u prikazu, od toga neuspjelih: ' + fails.length + '. ' : '')
         + (pings.length && bucketMs > 60000 ? 'Ping je u grafu skupljen po ' + (bucketMs / 60000) + ' min (sažetak gore je točan po minuti). ' : '')
         + 'Prikazani su rezultati preuzeti na server – za najnovije kliknite „Osvježi“.';
 }
@@ -559,7 +570,7 @@ function chart(elId, title, lines, fails, bands, tmin, tmax, unit, H, minMax) {
     if (avgs.length > 20) { avgs.sort(function (a, b) { return a - b; }); var cap = avgs[Math.floor(avgs.length * 0.99)] * 3; if (cap > 0 && cap < vmax) vmax = cap; }
     vmax = niceMax(vmax * 1.05);
     var X = function (t) { return L + (t - tmin) / (tmax - tmin) * pw; }, Y = function (v) { return T + ph - Math.min(v, vmax) / vmax * ph; };
-    var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" style="font-size:11px;font-family:Arial">';
+    var s = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" style="font-size:11px;font-family:Arial">';
     s += '<text x="' + L + '" y="14" font-weight="bold" fill="#333">' + esc(title) + '</text>';
     for (var i = 0; i <= 4; i++) {
         var v = vmax * i / 4, y = Y(v);
@@ -603,6 +614,7 @@ function chart(elId, title, lines, fails, bands, tmin, tmax, unit, H, minMax) {
         if (l.pts.length < 60) l.pts.forEach(function (p) { s += '<circle cx="' + X(p[0]).toFixed(1) + '" cy="' + Y(p[1]).toFixed(1) + '" r="2.2" fill="' + l.s.color + '" />'; });
     });
     fails.forEach(function (f) { s += '<rect x="' + (X(f.t) - 1.5).toFixed(1) + '" y="' + (T + ph - 10) + '" width="3" height="10" fill="#d62728" />'; });
+    s += '<rect class="selrect" x="0" y="' + T + '" width="0" height="' + ph + '" fill="rgba(31,111,180,.15)" stroke="#1f6fb4" stroke-width="1" style="display:none" />';
     s += '<line class="cursor" x1="0" x2="0" y1="' + T + '" y2="' + (T + ph) + '" stroke="#888" stroke-dasharray="3 3" style="display:none" />';
     s += '<rect class="hit" x="' + L + '" y="' + T + '" width="' + pw + '" height="' + ph + '" fill="transparent" /></svg><div class="tip"></div>';
     el.innerHTML = s;
@@ -638,6 +650,110 @@ function chart(elId, title, lines, fails, bands, tmin, tmax, unit, H, minMax) {
         tip.style.left = Math.max(0, left) + 'px'; tip.style.top = '24px';
     });
     svg.addEventListener('mouseleave', function () { tip.style.display = 'none'; cur.style.display = 'none'; });
+    // drag over the chart: show only the marked period (on all charts); double click: whole range
+    var sel = el.querySelector('.selrect');
+    var toX = function (e) { var r = svg.getBoundingClientRect(); return Math.min(L + pw, Math.max(L, (e.clientX - r.left) * W / r.width)); };
+    svg.addEventListener('mousedown', function (e) {
+        if (e.button !== 0) return;
+        var r = svg.getBoundingClientRect(), x0 = (e.clientX - r.left) * W / r.width;
+        if (x0 < L || x0 > L + pw) return;
+        e.preventDefault();
+        var x1 = x0;
+        var move = function (ev) { x1 = toX(ev); sel.setAttribute('x', Math.min(x0, x1)); sel.setAttribute('width', Math.abs(x1 - x0)); sel.style.display = ''; };
+        var up = function () {
+            window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up);
+            sel.style.display = 'none';
+            var a = tmin + (Math.min(x0, x1) - L) / pw * span, b = tmin + (Math.max(x0, x1) - L) / pw * span;
+            if (Math.abs(x1 - x0) < 4) return;
+            if (b - a < 120000) { var c = (a + b) / 2; a = c - 60000; b = c + 60000; }   // at least 2 minutes
+            graph.zoom = { from: Math.round(a), to: Math.round(b) };
+            drawGraph();
+        };
+        window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
+    });
+    svg.addEventListener('dblclick', function () { if (graph.zoom) { graph.zoom = null; drawGraph(); } });
+}
+function period(a, b) {
+    var da = new Date(a), db = new Date(b), hm = function (d) { return d.toLocaleTimeString('hr-HR', { hour: '2-digit', minute: '2-digit' }); };
+    var day = function (d) { return d.getDate() + '. ' + (d.getMonth() + 1) + '.'; };
+    return day(da) + ' ' + hm(da) + ' – ' + (da.toDateString() == db.toDateString() ? '' : day(db) + ' ') + hm(db);
+}
+
+// ------------------------------------------------------------------ PNG of the graph as shown
+// Paints the title, legend, ping summary and the charts onto a canvas (2x) and downloads it.
+function savePng() {
+    if (!graph) return;
+    var box = document.getElementById('graphBox'), parts = ['legend', 'pingSummary', 'speedChart', 'pingChart', 'lossChart'].map(function (x) { return document.getElementById(x); });
+    var visible = parts.filter(function (el) { return el.offsetHeight > 0; });
+    var top0 = visible[0].getBoundingClientRect().top, left0 = box.getBoundingClientRect().left + 10;
+    var bottom = Math.max.apply(null, visible.map(function (el) { return el.getBoundingClientRect().bottom; }));
+    var HEAD = 34, W = box.clientWidth, H = Math.ceil(bottom - top0) + HEAD + 10, k = 2;
+    var cv = document.createElement('canvas'); cv.width = W * k; cv.height = H * k;
+    var ctx = cv.getContext('2d'); ctx.scale(k, k);
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#222'; ctx.font = 'bold 15px Arial'; ctx.textBaseline = 'middle';
+    var title = graph.d.name + ' · ' + period(graph.tmin, graph.tmax);
+    ctx.fillText(title, 10, 16);
+    ctx.font = '11px Arial'; ctx.fillStyle = '#888'; ctx.textAlign = 'right';
+    ctx.fillText('Mesh Master speedtest · ' + new Date().toLocaleString('hr-HR'), W - 10, 16); ctx.textAlign = 'left';
+    var off = function (r) { return { x: r.left - left0 + 10, y: r.top - top0 + HEAD, w: r.width, h: r.height }; };
+    // boxes: table cells (background and border) and legend swatches
+    visible.forEach(function (el) {
+        el.querySelectorAll('th, td').forEach(function (c) {
+            var cs = getComputedStyle(c), r = off(c.getBoundingClientRect());
+            if (cs.backgroundColor && cs.backgroundColor != 'rgba(0, 0, 0, 0)') { ctx.fillStyle = cs.backgroundColor; ctx.fillRect(r.x, r.y, r.w, r.h); }
+            if (parseFloat(cs.borderTopWidth) > 0) { ctx.strokeStyle = cs.borderTopColor; ctx.lineWidth = 1; ctx.strokeRect(r.x + .5, r.y + .5, r.w - 1, r.h - 1); }
+        });
+        el.querySelectorAll('.legend i').forEach(function (i) {
+            var cs = getComputedStyle(i), r = off(i.getBoundingClientRect());
+            ctx.fillStyle = cs.borderTopColor; ctx.fillRect(r.x, r.y, r.w, parseFloat(cs.borderTopWidth) || 3);
+        });
+    });
+    // texts, where the browser has put them
+    var walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+    var inside = function (n) { return visible.some(function (el) { return el.contains(n); }) && !n.parentNode.closest('svg, .tip'); };
+    for (var n = walker.nextNode(); n; n = walker.nextNode()) {
+        if (!n.nodeValue.trim() || !inside(n)) continue;
+        var cs = getComputedStyle(n.parentNode);
+        ctx.font = cs.fontStyle + ' ' + cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+        ctx.fillStyle = cs.color;
+        var rg = document.createRange(); rg.selectNodeContents(n);
+        var rects = rg.getClientRects();
+        if (rects.length == 1) { var r1 = off(rects[0]); ctx.fillText(n.nodeValue.replace(/\s+/g, ' ').trim(), r1.x, r1.y + r1.h / 2); continue; }
+        // wrapped text: word by word
+        var re = /\S+/g, m;
+        while ((m = re.exec(n.nodeValue))) {
+            var wr = document.createRange(); wr.setStart(n, m.index); wr.setEnd(n, m.index + m[0].length);
+            var r2 = off(wr.getBoundingClientRect()); ctx.fillText(m[0], r2.x, r2.y + r2.h / 2);
+        }
+    }
+    // the charts (SVG without cursor, selection and mouse area)
+    var svgs = [];
+    visible.forEach(function (el) { el.querySelectorAll('svg').forEach(function (x) { svgs.push(x); }); });
+    var pending = svgs.length;
+    var done = function () {
+        var name = 'meshmaster-graf-' + String(graph.d.name || 'racunalo').replace(/[^\w\-]+/g, '_') + '-' + fileTime(graph.tmin) + '-' + fileTime(graph.tmax, graph.tmin) + '.png';
+        cv.toBlob(function (b) {
+            var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name;
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+        }, 'image/png');
+    };
+    if (pending == 0) return done();
+    svgs.forEach(function (x) {
+        var c = x.cloneNode(true);
+        c.querySelectorAll('.cursor, .selrect, .hit').forEach(function (e) { e.remove(); });
+        var r = off(x.getBoundingClientRect()), img = new Image();
+        img.onload = function () { ctx.drawImage(img, r.x, r.y, r.w, r.h); URL.revokeObjectURL(img.src); if (--pending == 0) done(); };
+        img.onerror = function () { if (--pending == 0) done(); };
+        img.src = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(c)], { type: 'image/svg+xml' }));
+    });
+}
+function fileTime(t, sameDayAs) {
+    var d = new Date(t), p = function (v) { return ('0' + v).slice(-2); };
+    var hm = p(d.getHours()) + p(d.getMinutes());
+    if (sameDayAs != null && new Date(sameDayAs).toDateString() == d.toDateString()) return hm;
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '_' + hm;
 }
 function nearest(pts, t) {
     var lo = 0, hi = pts.length - 1;
