@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.9.1
+- Speedtest: na istom računalu može raditi više iperf3 testova prema istom serveru i portu s različitim postavkama (broj paralelnih veza, UDP brzina, smjer, trajanje). Prije je novi test s istim serverom, portom i protokolom zamijenio stari. Ponovno pokretanje potpuno istih postavki i dalje samo mijenja interval i trajanje.
+
 ## 0.9.0
 - Speedtest: novi test **iperf3** prema vašem iperf3 serveru. U sučelju se upisuje IP adresa ili domena i port (zadano 5201), a zadnji upisani server se pamti. Bira se TCP (1, 4 ili 8 paralelnih veza) ili UDP zadanom brzinom (1 – 1000 Mbit/s), smjer (download, upload ili oboje) i trajanje mjerenja (5, 10 ili 30 s), uz interval 5 – 60 min kroz najviše 30 dana kao ostali testovi.
 - Bilježi se brzina, za TCP broj retransmisija, a za UDP jitter i gubitak paketa. Rezultati su u grafu brzine (vrijednosti u oblačiću) i u CSV-u (novi stupac „TCP retransmisije“).

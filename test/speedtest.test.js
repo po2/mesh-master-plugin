@@ -337,8 +337,14 @@ test('speedtest: iperf3', async () => {
     const base = { type: 'iperf', interval: 15, days: 7, target: 'iperf.firma.hr', port: '5201', dur: '10', dir: 'both', proto: 'tcp', streams: '4' };
     let c = cleanTests([base, Object.assign({}, base, { proto: 'udp', bw: '50', dir: 'down', dur: '5' })], now);
     assert.ifError(c.error);
-    assert.deepStrictEqual([c.tests[0].port, c.tests[0].streams, c.tests[0].bw, c.tests[0].sig], [5201, 4, undefined, 'iperf|iperf.firma.hr:5201|tcp']);
-    assert.deepStrictEqual([c.tests[1].bw, c.tests[1].streams, c.tests[1].sig], [50, undefined, 'iperf|iperf.firma.hr:5201|udp'], 'TCP and UDP to the same server are two tests');
+    assert.deepStrictEqual([c.tests[0].port, c.tests[0].streams, c.tests[0].bw, c.tests[0].sig], [5201, 4, undefined, 'iperf|iperf.firma.hr:5201|tcp|4P|both|10s']);
+    assert.deepStrictEqual([c.tests[1].bw, c.tests[1].streams, c.tests[1].sig], [50, undefined, 'iperf|iperf.firma.hr:5201|udp|50M|down|5s'], 'TCP and UDP to the same server are two tests');
+    // different configurations to the same server and port are different tests, the same one twice is not
+    assert.ifError(cleanTests([base, Object.assign({}, base, { streams: '1' }), Object.assign({}, base, { dir: 'up' }), Object.assign({}, base, { dur: '30' })], now).error);
+    assert.ok(cleanTests([base, Object.assign({}, base, { interval: 30 })], now).error, 'the same configuration twice');
+    assert.strictEqual(cleanTests([Object.assign({}, base, { target: 'IPERF.firma.hr' })], now).tests[0].sig, c.tests[0].sig, 'domain case does not matter');
+    assert.strictEqual(c.tests[0].oldSig, 'iperf|iperf.firma.hr:5201|tcp', 'replaces a test set up by 0.9.0');
+    assert.ok(/\$n\.oldSig -and \(\[string\]\$t\.sig -eq \[string\]\$n\.oldSig\)/.test(require('../lib/speedtest-agent.js').CTL));
     assert.strictEqual(testLabel(c.tests[0]), 'iperf3 iperf.firma.hr (TCP, 4 veze, download + upload, 10 s)');
     assert.strictEqual(testLabel(Object.assign({}, c.tests[1], { port: 5202 })), 'iperf3 iperf.firma.hr:5202 (UDP 50 Mbit/s, download, 5 s)');
     assert.strictEqual(cleanTests([Object.assign({}, base, { target: '10.7.90.25', port: '' })], now).tests[0].port, 5201, 'default port');
