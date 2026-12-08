@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.2
+- Speedtest: u stupcu „Zadnje mjerenje“ za neprekidni ping prikazuje se zadnja preuzeta minuta po adresi (prosjek i gubitak paketa), a u stupcu „Mjerenja“ koliko je ping praćen i broj prekida. Prije su ti stupci brojali samo testove brzine, pa je za ping pisalo „još nema“ i „0“.
+- Graf počinje tamo gdje počinju podaci (najmanje 15 minuta), pa se vidi i ping koji radi tek nekoliko minuta. Kad je točaka malo, crtaju se i točke.
+- „Zakazani zadatak: nema“ više se ne prikazuje na računalima na kojima radi samo ping (ping ima svoj zadatak i stanje „Ping radi“).
+
 ## 0.7.1
 - Speedtest: gumb **Spremi** uz adresu MeshCentral servera. Adresa se sprema na server odmah (za sve administratore i nakon restarta), bez pokretanja testa. Ispod polja piše je li adresa spremljena, izmijenjena ili samo predložena (adresa kojom je MeshCentral otvoren u pregledniku). „Pokreni“ i dalje sprema upisanu adresu.
 - Adresa se može upisati i skraćeno (npr. `https://mesh.firma.hr`); plugin sam doda `/meshmaster-speedtest/`.

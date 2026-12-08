@@ -217,6 +217,7 @@ test('speedtest: continuous ping', async () => {
     const n = JSON.parse(get(e, { api: 'st' }).body).nodes[0];
     assert.strictEqual(n.cachedP, 6);
     assert.strictEqual(n.pingerAge, 10, 'seconds since the pinger last wrote its state');
+    assert.deepStrictEqual(n.pingSum, { secs: 300, lost: 12, outages: 1, last: { pp: { m: '2026-12-08T10:04:00.000Z', avg: 14, n: 60, lost: 0, secs: 300 } } });
     const d = JSON.parse(get(e, { api: 'strows', id: 'node//win1' }).body);
     assert.strictEqual(d.rows.length, 0);
     assert.strictEqual(d.pm.length, 5);
@@ -238,6 +239,7 @@ test('speedtest: continuous ping', async () => {
     assert.ok(fs.existsSync(pfile));
     post(e, { api: 'ststop', id: 'node//win1', deleteData: '1' });
     assert.ok(!fs.existsSync(pfile), 'ping results deleted too');
+    assert.strictEqual(JSON.parse(get(e, { api: 'st' }).body).nodes[0].pingSum, null);
 });
 
 test('speedtest: the mesh server address is saved', () => {
