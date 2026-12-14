@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.11.1
+- Speedtest: pretraga po imenu računala u odabiru računala za novi test i u tablici „Računala sa speedtestom“. Velika i mala slova i dijakritici (č, ć, š, ž, đ) nisu bitni. U odabiru radi zajedno s grupom, a „označi sve“ / „ništa“ djeluju samo na prikazana računala. U tablici piše „prikazano X od Y“, a pretraga ostaje i nakon automatskog osvježavanja.
+
 ## 0.11.0
 - Speedtest: **jednokratno mjerenje** za Ookla i iperf3 test (u izborniku intervala „jednokratno, odmah“). Može se pokrenuti samo na jednom računalu. Zadatak se na računalu pokrene odmah, test se izvede jednom, a rezultat se sam preuzme na server kad mjerenje završi. U popisu piše „jednokratno · čeka izvršavanje“ ili „izvršeno …“. Offline računalo ga izvede kad se spoji (najviše 7 dana).
 - **Prvo mjerenje odmah** za sve testove s intervalom: zadatak se pokrene odmah nakon postavljanja, a sljedeća mjerenja su svakih X minuta od prvog (prije je prvo mjerenje bilo nakon nasumičnih 1 – X minuta). Kad je odabrano više računala, prvo mjerenje im je razmaknuto po 1 minutu.

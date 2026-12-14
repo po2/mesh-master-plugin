@@ -46,6 +46,7 @@
 <div class="sec">
     <b>Novi speedtest</b> <span class="muted">(samo Windows računala; testovi se izvršavaju na samom računalu iz Task Schedulera i rezultati se spremaju na njemu)</span>
     <div class="row">Grupa: <select id="grp" onchange="renderPcs()"><option value="*">Sve grupe</option></select>
+        &nbsp; Traži: <input id="pcSearch" type="search" placeholder="ime računala" style="width:160px" oninput="renderPcs()" />
         &nbsp; <a onclick="checkAll(true)">označi sve</a> · <a onclick="checkAll(false)">ništa</a> &nbsp; <span id="pcCount" class="muted"></span></div>
     <div id="pcs" class="muted">Učitavam...</div>
 
@@ -60,6 +61,7 @@
 
 <div class="sec">
     <b>Računala sa speedtestom</b> &nbsp; <a onclick="refreshAll()">Osvježi rezultate (sva online računala)</a> · CSV svih računala: <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;id=all">brzina</a>, <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;kind=ping&amp;id=all">ping po minuti</a>, <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;kind=outages&amp;id=all">prekidi</a> <span id="msg2"></span>
+    <div class="row">Traži: <input id="listSearch" type="search" placeholder="ime računala" style="width:160px" oninput="filterList()" /> <span id="listCount" class="muted"></span></div>
     <table id="list"></table>
 </div>
 
@@ -134,13 +136,24 @@ function loadPcs() {
         renderPcs();
     });
 }
-function shownPcs() { var g = document.getElementById('grp').value; return pcs.filter(function (p) { return g == '*' || p.meshid == g; }); }
+// search: case and Croatian diacritics do not matter (č ć -> c, š -> s, ž -> z, đ -> d)
+function fold(x) { return String(x || '').toLowerCase().replace(/[čć]/g, 'c').replace(/š/g, 's').replace(/ž/g, 'z').replace(/đ/g, 'd'); }
+function matches(name, q) { q = fold(q).trim(); return !q || fold(name).indexOf(q) >= 0; }
+function shownPcs() {
+    var g = document.getElementById('grp').value, q = document.getElementById('pcSearch').value;
+    return pcs.filter(function (p) { return (g == '*' || p.meshid == g) && matches(p.name, q); });
+}
+function filterList() {
+    var q = document.getElementById('listSearch').value, rows = document.querySelectorAll('#list tr[data-name]'), shown = 0;
+    for (var i = 0; i < rows.length; i++) { var ok = matches(rows[i].getAttribute('data-name'), q); rows[i].style.display = ok ? '' : 'none'; if (ok) shown++; }
+    document.getElementById('listCount').textContent = (q.trim() && rows.length) ? 'prikazano ' + shown + ' od ' + rows.length : '';
+}
 function renderPcs() {
     var list = shownPcs(), h = '';
     list.forEach(function (p) {
         h += '<label title="' + esc(p.mesh) + '"><input type="checkbox" data-id="' + esc(p.id) + '" ' + (checked[p.id] ? 'checked ' : '') + 'onchange="pickPc(this)" /> <span class="' + (p.online ? 'on' : 'off') + '">●</span> ' + esc(p.name) + '</label>';
     });
-    document.getElementById('pcs').innerHTML = h || 'Nema Windows računala na kojima smijete pokretati naredbe.';
+    document.getElementById('pcs').innerHTML = h || (pcs.length ? 'Nijedno računalo ne odgovara pretrazi.' : 'Nema Windows računala na kojima smijete pokretati naredbe.');
     document.getElementById('pcs').className = h ? '' : 'muted';
     estimate();
 }
@@ -388,11 +401,12 @@ function refresh() {
                     + (n.remotePingCount != null && n.remotePingCount > n.cachedP ? ' <span class="muted">(na računalu još ' + (n.remotePingCount - n.cachedP) + ' zapisa)</span>' : '');
             }
             cnt += (n.fetched ? '<br /><span class="muted">preuzeto ' + fmt(n.fetched) + '</span>' : '');
-            h += '<tr' + (graph && graph.id == n.id ? ' class="sel"' : '') + '><td><span class="' + (n.online ? 'on' : 'off') + '" title="' + (n.online ? 'Online' : 'Offline') + '">●</span> ' + esc(n.name) + '</td><td>' + esc(n.mesh) + '</td><td>' + tests + '</td><td>' + (hasSpeed || !n.pingSum ? lastText(last) : '') + lastPing(n) + '</td><td>' + cnt + '</td><td>' + st + '</td><td>'
+            h += '<tr data-name="' + esc(n.name) + '"' + (graph && graph.id == n.id ? ' class="sel"' : '') + '><td><span class="' + (n.online ? 'on' : 'off') + '" title="' + (n.online ? 'Online' : 'Offline') + '">●</span> ' + esc(n.name) + '</td><td>' + esc(n.mesh) + '</td><td>' + tests + '</td><td>' + (hasSpeed || !n.pingSum ? lastText(last) : '') + lastPing(n) + '</td><td>' + cnt + '</td><td>' + st + '</td><td>'
                 + '<a onclick="refreshOne(\'' + n.id + '\')">Osvježi</a> · <a onclick="openGraph(\'' + n.id + '\')">Graf</a> · CSV: <a href="' + BASE + '&api=stcsv&id=' + encodeURIComponent(n.id) + '">brzina</a>, <a href="' + BASE + '&api=stcsv&kind=ping&id=' + encodeURIComponent(n.id) + '">ping</a>, <a href="' + BASE + '&api=stcsv&kind=outages&id=' + encodeURIComponent(n.id) + '">prekidi</a>'
                 + ' · <a onclick="stopAll(\'' + n.id + '\')">Zaustavi sve</a> · <a onclick="del(\'' + n.id + '\')">Obriši</a></td></tr>';
         });
         document.getElementById('list').innerHTML = h;
+        filterList();
         clearTimeout(pollTimer);
         pollTimer = setTimeout(refresh, busy ? 3000 : 20000);
         return busy;
