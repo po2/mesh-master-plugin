@@ -152,13 +152,13 @@ function selectedPcs() { return pcs.filter(function (p) { return checked[p.id]; 
 var testSeq = 0;
 function addTest(type) {
     var id = 't' + (++testSeq), iv = '';
-    for (var m = 5; m <= 60; m += 5) iv += '<option' + (m == 15 ? ' selected' : '') + '>' + m + '</option>';
+    for (var m = 5; m <= 60; m += 5) iv += '<option' + (m == 15 ? ' selected' : '') + ' value="' + m + '">svakih ' + m + '</option>';
     var tr = document.createElement('tr');
     tr.id = id;
     var types = TYPES.map(function (t) { return '<option value="' + t[0] + '"' + (t[0] == (type || 'ookla') ? ' selected' : '') + '>' + t[1] + '</option>'; }).join('');
     tr.innerHTML = '<td><select class="type" onchange="testType(\'' + id + '\')">' + types + '</select></td><td class="params"></td>'
-        + '<td class="test"><span class="ivSel">svakih <select class="interval" onchange="estimate()">' + iv + '</select> min</span><span class="ivPing muted" style="display:none">neprekidno, svake sekunde</span></td>'
-        + '<td class="test">kroz <input class="days" type="number" min="1" max="30" value="7" style="width:50px" oninput="estimate()" /> dana</td>'
+        + '<td class="test"><span class="ivSel"><select class="interval" onchange="onceToggle(\'' + id + '\')"><option value="once">jednokratno, odmah</option>' + iv + '</select> <span class="ivMin">min</span></span><span class="ivPing muted" style="display:none">neprekidno, svake sekunde</span></td>'
+        + '<td class="test"><span class="daysSel">kroz <input class="days" type="number" min="1" max="30" value="7" style="width:50px" oninput="estimate()" /> dana</span><span class="daysOnce muted" style="display:none">samo na jednom računalu</span></td>'
         + '<td><a onclick="removeTest(\'' + id + '\')" title="Ukloni">✕</a></td>';
     document.getElementById('tests').appendChild(tr);
     testType(id);
@@ -195,6 +195,18 @@ function testType(id) {
     tr.querySelector('.params').innerHTML = h;
     tr.querySelector('.ivSel').style.display = (t == 'ping') ? 'none' : '';
     tr.querySelector('.ivPing').style.display = (t == 'ping') ? '' : 'none';
+    // one-off only for Ookla and iperf3
+    var sel = tr.querySelector('.interval'), canOnce = ONCE_TYPES.indexOf(t) >= 0;
+    sel.querySelector('option[value="once"]').hidden = !canOnce;
+    if (!canOnce && sel.value == 'once') sel.value = '15';
+    onceToggle(id);
+}
+var ONCE_TYPES = ['ookla', 'iperf'];
+function onceToggle(id) {
+    var tr = document.getElementById(id), once = tr.querySelector('.type').value != 'ping' && tr.querySelector('.interval').value == 'once';
+    tr.querySelector('.ivMin').style.display = once ? 'none' : '';
+    tr.querySelector('.daysSel').style.display = once ? 'none' : '';
+    tr.querySelector('.daysOnce').style.display = once ? '' : 'none';
     estimate();
 }
 function iperfProto(id) {
@@ -213,12 +225,13 @@ function readTests() {
     }
     return out;
 }
+function gbMb(mb) { return mb < 1024 ? Math.round(mb).toLocaleString('hr-HR') + ' MB' : (mb / 1024).toLocaleString('hr-HR', { maximumFractionDigits: 1 }) + ' GB'; }
 function estimate() {
     var tests = readTests(), pcsN = selectedPcs().length, mb = 0, runs = 0, ookla = 0, pings = 0, iperfMb = 0, iperfTcp = false, h;
     document.getElementById('pcCount').textContent = 'odabrano: ' + pcsN;
     tests.forEach(function (t) {
         if (t.type == 'ping') { pings += (parseInt(t.days, 10) || 0) * 86400; return; }
-        var n = Math.floor((parseInt(t.days, 10) || 0) * 1440 / (parseInt(t.interval, 10) || 15));
+        var n = (t.interval == 'once') ? 1 : Math.floor((parseInt(t.days, 10) || 0) * 1440 / (parseInt(t.interval, 10) || 15));
         runs += n;
         var s = parseInt(t.size, 10) || 0;
         if (t.type == 'mesh') mb += n * 2 * s; else if (t.type == 'httpdown' || t.type == 'httpup') mb += n * s; else if (t.type == 'ookla') ookla += n;
@@ -230,11 +243,11 @@ function estimate() {
         }
     });
     if (tests.length == 0) { document.getElementById('estimate').innerHTML = ''; return; }
-    h = 'Po računalu: ' + (runs ? runs.toLocaleString('hr-HR') + ' mjerenja brzine' : '');
+    h = 'Po računalu: ' + (runs ? runs.toLocaleString('hr-HR') + (runs == 1 ? ' mjerenje' : ' mjerenja') + ' brzine' : '');
     if (pings) h += (runs ? '; ' : '') + 'neprekidni ping: ' + pings.toLocaleString('hr-HR') + ' pingova (zanemariv promet)';
-    if (mb) h += ', promet testova ≈ ' + (mb / 1024).toLocaleString('hr-HR', { maximumFractionDigits: 1 }) + ' GB';
-    if (ookla) h += '; Ookla: ' + ookla.toLocaleString('hr-HR') + ' mjerenja, promet ovisi o brzini veze (pri 100/100 Mbit/s oko 250 MB po mjerenju ≈ ' + Math.round(ookla * 250 / 1024).toLocaleString('hr-HR') + ' GB)';
-    if (iperfMb) h += '; iperf3: ≈ ' + (iperfMb / 1024).toLocaleString('hr-HR', { maximumFractionDigits: 1 }) + ' GB' + (iperfTcp ? ' (TCP računato pri 100 Mbit/s; troši koliko veza može)' : '');
+    if (mb) h += ', promet testova ≈ ' + gbMb(mb);
+    if (ookla) h += '; Ookla: ' + ookla.toLocaleString('hr-HR') + (ookla == 1 ? ' mjerenje' : ' mjerenja') + ', promet ovisi o brzini veze (pri 100/100 Mbit/s oko 250 MB po mjerenju' + (ookla > 1 ? ' ≈ ' + gbMb(ookla * 250) : '') + ')';
+    if (iperfMb) h += '; iperf3: ≈ ' + gbMb(iperfMb) + (iperfTcp ? ' (TCP računato pri 100 Mbit/s; troši koliko veza može)' : '');
     if (mb && document.getElementById('meshUrl').value && tests.some(function (t) { return t.type == 'mesh'; })) h += '. Test „Mesh server“ opterećuje i vezu MeshCentral servera.';
     document.getElementById('estimate').innerHTML = h;
 }
@@ -242,12 +255,15 @@ function schedule() {
     var msg = document.getElementById('msg'), sel = selectedPcs(), tests = readTests();
     if (sel.length == 0) { msg.innerHTML = '<span class="err">Odaberite računala.</span>'; return; }
     if (tests.length == 0) { msg.innerHTML = '<span class="err">Dodajte barem jedan test.</span>'; return; }
+    var once = tests.some(function (t) { return t.type != 'ping' && t.interval == 'once'; });
+    if (once && sel.length > 1) { msg.innerHTML = '<span class="err">Jednokratno mjerenje može se pokrenuti samo na jednom računalu (odabrano: ' + sel.length + ').</span>'; return; }
     if (!confirm('Zakazati ' + tests.length + ' test(ova) na ' + sel.length + ' računala?')) return;
     msg.innerHTML = 'Pokrećem...';
     post({ api: 'stschedule', nodeids: sel.map(function (p) { return p.id; }).join(','), tests: JSON.stringify(tests), meshUrl: document.getElementById('meshUrl').value.trim() }).then(function (r) {
         if (r.error) { msg.innerHTML = '<span class="err">' + esc(r.error) + '</span>'; return; }
         var h = '<span class="ok">Postavlja se na ' + r.started + ' računala' + (r.queued ? ', ' + r.queued + ' čeka da se spoje' : '') + '.</span>';
         if (r.errors && r.errors.length) h += ' <span class="err">' + esc(r.errors.join('; ')) + '</span>';
+        if (once && r.started) h += ' <span class="muted">Jednokratno mjerenje kreće odmah; rezultat se sam preuzme kad završi.</span>';
         msg.innerHTML = h;
         refresh();
     });
@@ -341,6 +357,11 @@ function refresh() {
             var tests = '';
             (n.tests || []).forEach(function (t) {
                 var exp = Date.parse(t.until) <= now;
+                if (t.once) {
+                    tests += '<div class="test' + (t.done || exp ? ' muted' : '') + '">' + esc(label(t)) + ' · jednokratno · ' + (t.done ? 'izvršeno ' + esc(fmt(t.done)) : exp ? 'nije izvršeno' : '<span class="run">čeka izvršavanje</span>')
+                        + (t.done || exp ? '' : ' · <a onclick="stopTest(\'' + n.id + '\',\'' + esc(t.id) + '\')" title="Otkaži">otkaži</a>') + '</div>';
+                    return;
+                }
                 tests += '<div class="test' + (exp ? ' muted' : '') + '">' + esc(label(t)) + (t.type == 'ping' ? '' : ' · ' + t.interval + ' min') + ' · ' + (exp ? 'završio ' : 'do ') + esc(fmt(t.until))
                     + (exp ? '' : ' · <a onclick="stopTest(\'' + n.id + '\',\'' + esc(t.id) + '\')" title="Zaustavi ovaj test">zaustavi</a>') + '</div>';
             });

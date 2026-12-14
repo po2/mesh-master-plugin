@@ -300,6 +300,62 @@ test('speedtest: Oracle listener', async () => {
     assert.ok(lines[2].includes(';Ne;') && lines[2].includes('TNS-12535'), lines[2]);
 });
 
+test('speedtest: one-off and the first measurement right away', async () => {
+    const e = env();
+    const { cleanTests, testLabel } = e.st._internal;
+    const now = Date.parse('2026-12-08T10:00:00Z');
+    let c = cleanTests([{ type: 'ookla', interval: 'once', days: '' }, { type: 'ookla', interval: 15, days: 7 }], now);
+    assert.ifError(c.error);
+    assert.deepStrictEqual([c.tests[0].once, c.tests[0].interval, c.tests[0].until, c.tests[0].sig], [true, 0, '2026-12-15T10:00:00.000Z', 'once|ookla|']);
+    assert.strictEqual(c.tests[1].sig, 'ookla|', 'a one-off and the same test with an interval are two tests');
+    assert.strictEqual(testLabel(c.tests[0]), 'Ookla speedtest.net – jednokratno');
+    const ip = cleanTests([{ type: 'iperf', interval: 'once', target: '10.7.90.25', port: 5201, dur: 10, dir: 'both', proto: 'tcp', streams: 1 }], now).tests[0];
+    assert.ok(ip.once && ip.oldSig === undefined, 'a one-off never replaces an iperf3 test from 0.9.0');
+    for (const type of ['mesh', 'ping', 'oracle', 'httpdown']) assert.ok(cleanTests([{ type, interval: 'once', size: 10, target: '1.1.1.1', url: 'https://x.hr/a', tcp: '1' }], now).error, type);
+
+    // only on one computer
+    e.webserver.wsagents['node//win1'] = {}; e.webserver.wsagents['node//win2'] = {};
+    let r = post(e, { api: 'stschedule', nodeids: 'node//win1,node//win2', tests: JSON.stringify([{ type: 'ookla', interval: 'once' }]) });
+    assert.strictEqual(r.code, 400);
+    assert.ok(/samo na jednom računalu/.test(JSON.parse(r.body).error));
+
+    // several computers with an interval: the first measurement one minute apart (offset 0, 1, ...)
+    e.agents['node//win1'] = e.agents['node//win2'] = () => status({});
+    post(e, { api: 'stschedule', nodeids: 'node//win1,node//win2', tests: JSON.stringify([{ type: 'ookla', interval: 15, days: 1 }]) });
+    await wait();
+    assert.deepStrictEqual(e.sent.map((x) => [x.nodeid, x.params.offset]), [['node//win1', 0], ['node//win2', 1]]);
+    const agent = require('../lib/speedtest-agent.js');
+    assert.ok(/AddMinutes\(\[int\]\$P\.offset % \[int\]\$n\.interval\)/.test(agent.CTL) && !/\$rnd/.test(agent.CTL), 'no random start any more');
+    assert.ok(/finally \{ Unlock \}\s+# the first measurement now[^\n]*\n\s+if \(\$startSpeed\) \{\s+try \{ Start-ScheduledTask -TaskName \$SpeedTask/.test(agent.CTL), 'the task is started right after the setup, outside the lock');
+    assert.ok(/if \(\$t\.once\) \{/.test(agent.RUNNER) && /\$mutex\.ReleaseMutex\(\); \$held = \$false/.test(agent.RUNNER), 'the runner waits for a test due soon without the lock');
+
+    // the one-off result is fetched by itself
+    e.sent.length = 0;
+    const realSetTimeout = global.setTimeout, delays = [];
+    global.setTimeout = (f, ms) => { delays.push(ms); return realSetTimeout(f, 0); };
+    let done = false;
+    const once = { id: 'oo', type: 'ookla', interval: 0, once: true, sig: 'once|ookla|', until: '2026-12-15T10:00:00.000Z' };
+    e.agents['node//win1'] = function (p) {
+        if (p.action === 'setup') return status({ tests: [once] });
+        if (p.action === 'results') {
+            const fetches = e.sent.filter((x) => x.params.action === 'results').length;
+            if (fetches >= 2) { done = true; return status({ tests: [Object.assign({}, once, { done: '2026-12-08T10:01:10.000Z' })], count: 1, more: false }) + '\n' + gz([{ t: '2026-12-08T10:01:10.000Z', id: 'oo', type: 'ookla', ok: true, down: 90 }]); }
+            return status({ tests: [once], count: 0 });
+        }
+    };
+    try {
+        post(e, { api: 'stschedule', nodeids: 'node//win1', tests: JSON.stringify([{ type: 'ookla', interval: 'once' }]) });
+        for (let i = 0; i < 200 && !done; i++) await new Promise((res) => realSetTimeout(res, 2));
+        for (let i = 0; i < 20; i++) await new Promise((res) => realSetTimeout(res, 2));
+    } finally { global.setTimeout = realSetTimeout; }
+    assert.ok(done);
+    assert.deepStrictEqual(e.sent.map((x) => x.params.action), ['setup', 'results', 'results'], 'fetched until it is done, then no more');
+    assert.strictEqual(delays.filter((x) => x === 75000).length, 1, 'first try when Ookla should be done');
+    const n = JSON.parse(get(e, { api: 'st' }).body).nodes.find((x) => x.id === 'node//win1');
+    assert.strictEqual(n.cached, 1);
+    assert.strictEqual(n.tests[0].done, '2026-12-08T10:01:10.000Z');
+});
+
 test('speedtest: errors from the computer and rights', async () => {
     const e = env();
     e.webserver.wsagents['node//win1'] = {};

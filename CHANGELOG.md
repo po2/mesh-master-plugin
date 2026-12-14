@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.0
+- Speedtest: **jednokratno mjerenje** za Ookla i iperf3 test (u izborniku intervala „jednokratno, odmah“). Može se pokrenuti samo na jednom računalu. Zadatak se na računalu pokrene odmah, test se izvede jednom, a rezultat se sam preuzme na server kad mjerenje završi. U popisu piše „jednokratno · čeka izvršavanje“ ili „izvršeno …“. Offline računalo ga izvede kad se spoji (najviše 7 dana).
+- **Prvo mjerenje odmah** za sve testove s intervalom: zadatak se pokrene odmah nakon postavljanja, a sljedeća mjerenja su svakih X minuta od prvog (prije je prvo mjerenje bilo nakon nasumičnih 1 – X minuta). Kad je odabrano više računala, prvo mjerenje im je razmaknuto po 1 minutu.
+- Mjerenja se izvode u minuti u kojoj su na redu (prije su mogla kasniti do 5 minuta).
+
 ## 0.10.0
 - Speedtest: novi test **Oracle (listener)** prema Oracle serveru (IP adresa ili domena i port, zadano 1521), s intervalom 5 – 60 min kroz najviše 30 dana kao ostali testovi:
   - **TCP spajanje** na listener, 5 pokušaja: prosjek, min, max i postotak neuspjelih. Na računalu ne treba ništa.
