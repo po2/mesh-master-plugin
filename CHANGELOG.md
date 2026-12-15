@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.12.0
+- Speedtest: novi test **Traceroute** prema IP adresi ili domeni: za svaki skok IP adresa, ime (reverse DNS), 3 vremena odziva i izgubljeni odgovori, najviše 30 skokova. Radi vlastitim pingovima s rastućim TTL-om (ne preko `tracert.exe`, pa ne ovisi o jeziku Windowsa); na računalu se ništa ne instalira. Pokreće se:
+  - **jednokratno, odmah** na jednom računalu (rezultat se sam preuzme),
+  - **svakih X minuta kroz Y dana** kao ostali testovi,
+  - **automatski pri prekidu veze**: nova kvačica „traceroute pri prekidu“ uz test Ping (zadano uključena). Na početku prekida i zatim svakih 5 min dok traje (najviše 24 puta), u zasebnom procesu pa ping radi dalje.
+- Ako cilj nije dosegnut, mjerenje je neuspjelo uz poruku do kojeg skoka veza radi.
+- Graf: novi popis **Traceroute** ispod grafova. Klik na red prikazuje skokove s označenim zadnjim skokom koji odgovara i, kad se ruta promijenila, prethodnu rutu uz istaknute razlike („ruta promijenjena“). U oblačiću prekida piše rezultat traceroutea tog prekida. Popis je i u PNG slici.
+- U popisu računala: broj preuzetih traceroutea i zadnji rezultat. Novi CSV „traceroute“ (jedan red po skoku), za jedno ili sva računala. „Obriši“ briše i traceroute.
+- Ping test ponovno pokrenut s istom adresom samo uključi ili isključi traceroute pri prekidu.
+
 ## 0.11.1
 - Speedtest: pretraga po imenu računala u odabiru računala za novi test i u tablici „Računala sa speedtestom“. Velika i mala slova i dijakritici (č, ć, š, ž, đ) nisu bitni. U odabiru radi zajedno s grupom, a „označi sve“ / „ništa“ djeluju samo na prikazana računala. U tablici piše „prikazano X od Y“, a pretraga ostaje i nakon automatskog osvježavanja.
 

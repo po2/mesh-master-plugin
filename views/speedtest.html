@@ -38,6 +38,15 @@
     .tip { position: absolute; pointer-events: none; background: rgba(255,255,255,.96); border: 1px solid #999; border-radius: 3px; padding: 4px 6px; font-size: 12px; white-space: nowrap; display: none; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
     .legend span { display: inline-block; margin-right: 14px; white-space: nowrap; }
     .legend i { display: inline-block; width: 18px; height: 0; border-top: 3px solid; vertical-align: middle; margin-right: 4px; }
+    #traceBox table td, #traceBox table th { padding: 3px 6px; }
+    #traceBox tr.trRow { cursor: pointer; }
+    #traceBox tr.trRow:hover { background: #f3f6fa; }
+    #traceBox tr.open { background: #fff8d0; }
+    #traceBox td.hops { background: #fafafa; padding: 6px 10px; }
+    #traceBox td.hops table { width: auto; min-width: 60%; }
+    #traceBox tr.lastOk td { background: #e4f4e4; font-weight: bold; }
+    #traceBox tr.dead td { color: #999; }
+    #traceBox .diff { color: #a60; font-weight: bold; }
 </style>
 </head>
 <body>
@@ -60,7 +69,7 @@
 </div>
 
 <div class="sec">
-    <b>Računala sa speedtestom</b> &nbsp; <a onclick="refreshAll()">Osvježi rezultate (sva online računala)</a> · CSV svih računala: <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;id=all">brzina</a>, <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;kind=ping&amp;id=all">ping po minuti</a>, <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;kind=outages&amp;id=all">prekidi</a> <span id="msg2"></span>
+    <b>Računala sa speedtestom</b> &nbsp; <a onclick="refreshAll()">Osvježi rezultate (sva online računala)</a> · CSV svih računala: <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;id=all">brzina</a>, <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;kind=ping&amp;id=all">ping po minuti</a>, <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;kind=outages&amp;id=all">prekidi</a>, <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;kind=trace&amp;id=all">traceroute</a> <span id="msg2"></span>
     <div class="row">Traži: <input id="listSearch" type="search" placeholder="ime računala" style="width:160px" oninput="filterList()" /> <span id="listCount" class="muted"></span></div>
     <table id="list"></table>
 </div>
@@ -69,7 +78,7 @@
     <b id="gTitle"></b> &nbsp;
     <select id="range" onchange="graph.zoom = null; drawGraph()"><option value="15">zadnjih 15 min</option><option value="30">zadnjih 30 min</option><option value="60">zadnji 1 sat</option><option value="180">zadnja 3 sata</option><option value="360">zadnjih 6 sati</option><option value="720">zadnjih 12 sati</option><option value="1440">zadnja 24 sata</option><option value="4320">zadnja 3 dana</option><option value="10080" selected>zadnjih 7 dana</option><option value="21600">zadnjih 15 dana</option><option value="43200">zadnjih 30 dana</option><option value="0">sve</option></select>
     <span id="zoomInfo"></span>
-    &nbsp; <input type="button" value="Preuzmi PNG" onclick="savePng()" /> &nbsp; CSV: <a id="gCsv">brzina</a>, <a id="gCsvP">ping</a>, <a id="gCsvO">prekidi</a> · <a onclick="closeGraph()">zatvori</a>
+    &nbsp; <input type="button" value="Preuzmi PNG" onclick="savePng()" /> &nbsp; CSV: <a id="gCsv">brzina</a>, <a id="gCsvP">ping</a>, <a id="gCsvO">prekidi</a>, <a id="gCsvT">traceroute</a> · <a onclick="closeGraph()">zatvori</a>
     <div class="muted" style="font-size:12px">Povucite mišem preko grafa za prikaz samo tog razdoblja (dvoklik vraća cijeli raspon).</div>
     <div class="legend" id="legend"></div>
     <div id="pingSummary"></div>
@@ -77,6 +86,7 @@
     <div class="chart" id="pingChart"></div>
     <div class="chart" id="lossChart"></div>
     <div class="chart" id="oraChart"></div>
+    <div id="traceBox"></div>
     <div id="gNote" class="muted"></div>
 </div>
 
@@ -100,7 +110,7 @@ try { window.sessionStorage.setItem('meshmasterTab', 'speedtest'); } catch (ex) 
 var BASE = 'pluginadmin.ashx?pin=meshmaster';
 var pcs = [], checked = {}, data = { nodes: [] }, graph = null, pollTimer = null;
 var COLORS = ['#1f6fb4', '#2ca02c', '#9467bd', '#ff7f0e', '#8c564b', '#17becf', '#e377c2', '#7f7f7f', '#bcbd22', '#0b3d6b'];
-var TYPES = [['ookla', 'Ookla speedtest.net'], ['mesh', 'Mesh server'], ['ping', 'Ping'], ['httpdown', 'HTTP download'], ['httpup', 'HTTP upload'], ['iperf', 'iperf3'], ['oracle', 'Oracle (listener)']];
+var TYPES = [['ookla', 'Ookla speedtest.net'], ['mesh', 'Mesh server'], ['ping', 'Ping'], ['httpdown', 'HTTP download'], ['httpup', 'HTTP upload'], ['iperf', 'iperf3'], ['oracle', 'Oracle (listener)'], ['trace', 'Traceroute']];
 var OP = { running: 'u tijeku', queued: 'čeka spajanje', done: 'gotovo', error: 'greška' };
 
 function esc(s) { if (s == null) return ''; return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
@@ -116,7 +126,8 @@ function label(t) {
     switch (t.type) {
         case 'ookla': return 'Ookla speedtest.net' + (t.serverId ? ' (server ' + t.serverId + ')' : '');
         case 'mesh': return 'Mesh server (' + t.size + ' MB)';
-        case 'ping': return 'Ping ' + t.target;
+        case 'ping': return 'Ping ' + t.target + (t.trace ? ' (+ traceroute pri prekidu)' : '');
+        case 'trace': return 'Traceroute ' + t.target;
         case 'httpdown': return 'HTTP download ' + t.url;
         case 'httpup': return 'HTTP upload ' + t.url;
         case 'oracle': return 'Oracle ' + t.target + ':' + t.port + ' (' + [t.tcp ? 'TCP' : null, t.tns ? 'tnsping' + (t.tnsTarget ? ' ' + t.tnsTarget : '') : null].filter(function (x) { return x; }).join(' + ') + ')';
@@ -183,7 +194,9 @@ function testType(id) {
     switch (t) {
         case 'ookla': h = 'ID servera: <input class="serverId" type="text" style="width:80px" placeholder="automatski" /> <span class="muted">prazno = najbliži server</span>'; break;
         case 'mesh': h = 'veličina: <select class="size" onchange="estimate()">' + sizes([1, 5, 10, 25], 10) + '</select> <span class="muted">download + upload prema MeshCentral serveru</span>'; break;
-        case 'ping': h = 'adresa: <input class="target" type="text" style="width:160px" value="8.8.8.8" /> <span class="muted">prekid = 3 ili više izgubljenih pingova zaredom</span>'; break;
+        case 'ping': h = 'adresa: <input class="target" type="text" style="width:160px" value="8.8.8.8" /> <span class="muted">prekid = 3 ili više izgubljenih pingova zaredom</span>'
+            + ' &nbsp;<label title="Na početku prekida pa svakih 5 min dok traje: do kojeg skoka veza radi"><input class="pTrace" type="checkbox" checked /> traceroute pri prekidu</label>'; break;
+        case 'trace': h = 'cilj: <input class="target" type="text" style="width:160px" value="8.8.8.8" placeholder="IP adresa ili domena" /> <span class="muted">3 pokušaja po skoku, najviše 30 skokova; ništa se ne instalira</span>'; break;
         case 'httpdown': h = 'URL datoteke: <input class="url" type="text" placeholder="https://..." /> najviše <select class="size" onchange="estimate()">' + sizes([1, 5, 10, 25, 50, 100], 25) + '</select>'; break;
         case 'iperf': {
             var last = (data && data.iperfLast) || {};
@@ -214,7 +227,7 @@ function testType(id) {
     if (!canOnce && sel.value == 'once') sel.value = '15';
     onceToggle(id);
 }
-var ONCE_TYPES = ['ookla', 'iperf'];
+var ONCE_TYPES = ['ookla', 'iperf', 'trace'];
 function onceToggle(id) {
     var tr = document.getElementById(id), once = tr.querySelector('.type').value != 'ping' && tr.querySelector('.interval').value == 'once';
     tr.querySelector('.ivMin').style.display = once ? 'none' : '';
@@ -234,17 +247,18 @@ function readTests() {
     for (var i = 0; i < rows.length; i++) {
         var r = rows[i], v = function (c) { var e = r.querySelector('.' + c); return e ? e.value : undefined; };
         var ck = function (c) { var e = r.querySelector('.' + c); return e ? (e.checked ? '1' : '') : undefined; };
-        out.push({ type: v('type'), interval: v('interval'), days: v('days'), serverId: v('serverId'), size: v('size'), target: v('target'), url: v('url'), port: v('port'), proto: v('proto'), streams: v('streams'), bw: v('bw'), dir: v('dir'), dur: v('dur'), tcp: ck('oraTcp'), tns: ck('oraTns'), tnsTarget: v('tnsTarget') });
+        out.push({ type: v('type'), interval: v('interval'), days: v('days'), serverId: v('serverId'), size: v('size'), target: v('target'), url: v('url'), port: v('port'), proto: v('proto'), streams: v('streams'), bw: v('bw'), dir: v('dir'), dur: v('dur'), tcp: ck('oraTcp'), tns: ck('oraTns'), tnsTarget: v('tnsTarget'), trace: ck('pTrace') });
     }
     return out;
 }
 function gbMb(mb) { return mb < 1024 ? Math.round(mb).toLocaleString('hr-HR') + ' MB' : (mb / 1024).toLocaleString('hr-HR', { maximumFractionDigits: 1 }) + ' GB'; }
 function estimate() {
-    var tests = readTests(), pcsN = selectedPcs().length, mb = 0, runs = 0, ookla = 0, pings = 0, iperfMb = 0, iperfTcp = false, h;
+    var tests = readTests(), pcsN = selectedPcs().length, mb = 0, runs = 0, ookla = 0, pings = 0, iperfMb = 0, iperfTcp = false, traces = 0, h;
     document.getElementById('pcCount').textContent = 'odabrano: ' + pcsN;
     tests.forEach(function (t) {
         if (t.type == 'ping') { pings += (parseInt(t.days, 10) || 0) * 86400; return; }
         var n = (t.interval == 'once') ? 1 : Math.floor((parseInt(t.days, 10) || 0) * 1440 / (parseInt(t.interval, 10) || 15));
+        if (t.type == 'trace') { traces += n; return; }
         runs += n;
         var s = parseInt(t.size, 10) || 0;
         if (t.type == 'mesh') mb += n * 2 * s; else if (t.type == 'httpdown' || t.type == 'httpup') mb += n * s; else if (t.type == 'ookla') ookla += n;
@@ -257,7 +271,8 @@ function estimate() {
     });
     if (tests.length == 0) { document.getElementById('estimate').innerHTML = ''; return; }
     h = 'Po računalu: ' + (runs ? runs.toLocaleString('hr-HR') + (runs == 1 ? ' mjerenje' : ' mjerenja') + ' brzine' : '');
-    if (pings) h += (runs ? '; ' : '') + 'neprekidni ping: ' + pings.toLocaleString('hr-HR') + ' pingova (zanemariv promet)';
+    if (traces) h += (runs ? '; ' : '') + 'traceroute: ' + traces.toLocaleString('hr-HR') + (traces == 1 ? ' put' : ' puta') + ' (zanemariv promet)';
+    if (pings) h += (runs || traces ? '; ' : '') + 'neprekidni ping: ' + pings.toLocaleString('hr-HR') + ' pingova (zanemariv promet)';
     if (mb) h += ', promet testova ≈ ' + gbMb(mb);
     if (ookla) h += '; Ookla: ' + ookla.toLocaleString('hr-HR') + (ookla == 1 ? ' mjerenje' : ' mjerenja') + ', promet ovisi o brzini veze (pri 100/100 Mbit/s oko 250 MB po mjerenju' + (ookla > 1 ? ' ≈ ' + gbMb(ookla * 250) : '') + ')';
     if (iperfMb) h += '; iperf3: ≈ ' + gbMb(iperfMb) + (iperfTcp ? ' (TCP računato pri 100 Mbit/s; troši koliko veza može)' : '');
@@ -322,6 +337,12 @@ function lastPing(n) {
     });
     return h;
 }
+var REASON = { once: 'jednokratno', sched: 'po rasporedu', outage: 'pri prekidu veze' };
+function lastTrace(n) {
+    var t = n.traceLast;
+    if (!t) return '';
+    return '<div class="' + (t.ok ? 'muted' : 'err') + '">traceroute ' + esc(t.srv) + ' (' + esc(REASON[t.reason] || t.reason) + ', ' + esc(fmt(t.t)) + '): ' + (t.ok ? 'cilj dosegnut' : esc(t.err || 'cilj nije dosegnut')) + '</div>';
+}
 function lastText(r) {
     if (!r) return '<span class="muted">još nema</span>';
     var h = fmt(r.t) + '<br />';
@@ -379,7 +400,8 @@ function refresh() {
                     + (exp ? '' : ' · <a onclick="stopTest(\'' + n.id + '\',\'' + esc(t.id) + '\')" title="Zaustavi ovaj test">zaustavi</a>') + '</div>';
             });
             if (!tests) tests = '<span class="muted">nema</span>';
-            var hasSpeed = (n.tests || []).some(function (t) { return t.type != 'ping'; }) || n.cached > 0;
+            var hasSpeed = (n.tests || []).some(function (t) { return t.type != 'ping' && t.type != 'trace'; }) || n.cached > 0;
+            var hasTrace = (n.tests || []).some(function (t) { return t.type == 'trace' || (t.type == 'ping' && t.trace); }) || n.cachedTr > 0;
             var st = '';
             if (n.op) {
                 var cls = n.op.status == 'error' ? 'err' : (n.op.status == 'done' ? 'ok' : 'run');
@@ -389,7 +411,7 @@ function refresh() {
                 if (n.op.status == 'running') busy = true;
             }
             if (n.task && n.task.exists && n.task.ours === false) st += '<br /><span class="err">U Task Scheduleru postoji tuđi zadatak „MeshMaster Speedtest“ (' + esc(n.task.foreign) + ') – plugin ga ne dira; preimenujte ga ili obrišite pa ponovno pokrenite speedtest.</span>';
-            else if (n.task && (n.task.exists || hasSpeed)) st += '<br /><span class="muted">Zakazani zadatak: ' + (n.task.exists ? (n.task.nextRun ? 'sljedeće ' + fmt(n.task.nextRun) : 'postoji') : 'nema') + '</span>';
+            else if (n.task && (n.task.exists || hasSpeed || (n.tests || []).some(function (t) { return t.type == 'trace'; }))) st += '<br /><span class="muted">Zakazani zadatak: ' + (n.task.exists ? (n.task.nextRun ? 'sljedeće ' + fmt(n.task.nextRun) : 'postoji') : 'nema') + '</span>';
             st += pingerText(n);
             var last = n.cachedLast || n.remoteLast;
             if (n.remoteLast && (!n.cachedLast || n.remoteLast.t > n.cachedLast.t)) last = n.remoteLast;
@@ -400,9 +422,11 @@ function refresh() {
                     + (ps && ps.outages ? ', <span class="err">' + ps.outages + (ps.outages % 10 == 1 && ps.outages % 100 != 11 ? ' prekid' : ' prekida') + '</span>' : '')
                     + (n.remotePingCount != null && n.remotePingCount > n.cachedP ? ' <span class="muted">(na računalu još ' + (n.remotePingCount - n.cachedP) + ' zapisa)</span>' : '');
             }
+            if (hasTrace || n.remoteTraceCount) cnt += (cnt ? '<br />' : '') + 'traceroute: ' + (n.cachedTr || 0) + (n.remoteTraceCount != null && n.remoteTraceCount > (n.cachedTr || 0) ? ' <span class="muted">(na računalu ' + n.remoteTraceCount + ')</span>' : '');
             cnt += (n.fetched ? '<br /><span class="muted">preuzeto ' + fmt(n.fetched) + '</span>' : '');
-            h += '<tr data-name="' + esc(n.name) + '"' + (graph && graph.id == n.id ? ' class="sel"' : '') + '><td><span class="' + (n.online ? 'on' : 'off') + '" title="' + (n.online ? 'Online' : 'Offline') + '">●</span> ' + esc(n.name) + '</td><td>' + esc(n.mesh) + '</td><td>' + tests + '</td><td>' + (hasSpeed || !n.pingSum ? lastText(last) : '') + lastPing(n) + '</td><td>' + cnt + '</td><td>' + st + '</td><td>'
+            h += '<tr data-name="' + esc(n.name) + '"' + (graph && graph.id == n.id ? ' class="sel"' : '') + '><td><span class="' + (n.online ? 'on' : 'off') + '" title="' + (n.online ? 'Online' : 'Offline') + '">●</span> ' + esc(n.name) + '</td><td>' + esc(n.mesh) + '</td><td>' + tests + '</td><td>' + (hasSpeed || (!n.pingSum && !n.traceLast) ? lastText(last) : '') + lastPing(n) + lastTrace(n) + '</td><td>' + cnt + '</td><td>' + st + '</td><td>'
                 + '<a onclick="refreshOne(\'' + n.id + '\')">Osvježi</a> · <a onclick="openGraph(\'' + n.id + '\')">Graf</a> · CSV: <a href="' + BASE + '&api=stcsv&id=' + encodeURIComponent(n.id) + '">brzina</a>, <a href="' + BASE + '&api=stcsv&kind=ping&id=' + encodeURIComponent(n.id) + '">ping</a>, <a href="' + BASE + '&api=stcsv&kind=outages&id=' + encodeURIComponent(n.id) + '">prekidi</a>'
+                + (hasTrace ? ', <a href="' + BASE + '&api=stcsv&kind=trace&id=' + encodeURIComponent(n.id) + '">traceroute</a>' : '')
                 + ' · <a onclick="stopAll(\'' + n.id + '\')">Zaustavi sve</a> · <a onclick="del(\'' + n.id + '\')">Obriši</a></td></tr>';
         });
         document.getElementById('list').innerHTML = h;
@@ -453,6 +477,8 @@ function openGraph(id) {
         document.getElementById('gCsv').href = BASE + '&api=stcsv&id=' + encodeURIComponent(id);
         document.getElementById('gCsvP').href = BASE + '&api=stcsv&kind=ping&id=' + encodeURIComponent(id);
         document.getElementById('gCsvO').href = BASE + '&api=stcsv&kind=outages&id=' + encodeURIComponent(id);
+        document.getElementById('gCsvT').href = BASE + '&api=stcsv&kind=trace&id=' + encodeURIComponent(id);
+        graph.d.tr = graph.d.tr || [];
         drawGraph();
         refresh();
         document.getElementById('graphBox').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -553,11 +579,12 @@ function drawGraph() {
     var times = [];
     series.forEach(function (s) { times.push(s.rows[0][0], s.rows[s.rows.length - 1][0]); });
     d.pm.forEach(function (r) { if (r[0] >= from && r[0] <= to) { times.push(r[0]); } });
+    d.tr.forEach(function (r) { if (r[1] >= from && r[1] <= to) { times.push(r[1]); } });
     if (times.length == 0) {
-        ['speedChart', 'pingChart', 'lossChart', 'oraChart'].forEach(function (x) { document.getElementById(x).innerHTML = ''; });
+        ['speedChart', 'pingChart', 'lossChart', 'oraChart', 'traceBox'].forEach(function (x) { document.getElementById(x).innerHTML = ''; });
         document.getElementById('pingSummary').innerHTML = '';
         document.getElementById('legend').innerHTML = '';
-        var lastAll = Math.max.apply(null, d.rows.map(function (r) { return r[0]; }).concat(d.pm.map(function (r) { return r[0]; }), [0]));
+        var lastAll = Math.max.apply(null, d.rows.map(function (r) { return r[0]; }).concat(d.pm.map(function (r) { return r[0]; }), d.tr.map(function (r) { return r[1]; }), [0]));
         document.getElementById('speedChart').innerHTML = '<div class="muted">Nema mjerenja u odabranom razdoblju' + (lastAll ? ' (zadnji preuzeti podaci su od ' + esc(fmt(lastAll)) + ')' : '') + '. Kliknite „Osvježi“ kod računala da se preuzmu novi rezultati.</div>';
         document.getElementById('gNote').textContent = '';
         return;
@@ -591,6 +618,7 @@ function drawGraph() {
     // outages shown on every chart
     var bands = [];
     pings.forEach(function (s) { s.outages.forEach(function (o) { bands.push({ from: o.from, to: o.to, s: s, o: o }); }); });
+    bands.forEach(function (b) { b.traces = d.tr.filter(function (r) { return r[4] == 'outage' && r[2] == b.s.id && r[1] >= b.from && r[1] <= b.to + 120000; }); });
 
     var speed = [], ping = [], loss = [], fails = [], ora = [], oraFails = [];
     series.forEach(function (s) {
@@ -635,6 +663,7 @@ function drawGraph() {
     else document.getElementById('oraChart').innerHTML = '';
     if (loss.length) chart('lossChart', 'Gubitak paketa (%)', loss, [], bands, tmin, tmax, ' %', 140, 5);
     else document.getElementById('lossChart').innerHTML = '';
+    drawTraces(d, from, to);
     var total = series.reduce(function (a, s) { return a + s.rows.length; }, 0);
     var dmax = Math.max.apply(null, times), late = now - dmax;
     var stale = (!z && mins && mins <= 720 && late > 5 * 60000) ? 'Zadnji preuzeti podaci su od ' + fmt(dmax) + ' – za novije kliknite „Osvježi“ kod računala. ' : '';
@@ -737,6 +766,8 @@ function chart(elId, title, lines, fails, bands, tmin, tmax, unit, H, minMax) {
             if (t >= b.from - px1 * 3 && t <= b.to + px1 * 3) {
                 if (best == null) best = t;
                 h += '<div class="err">Prekid – ' + esc(b.s.label) + ': ' + fmt(b.from) + ' – ' + (b.o.now ? 'još traje' : fmtSec(b.to)) + ' (' + dur(b.o.dur) + ')' + (b.o.open ? ', ping zaustavljen bez veze' : '') + '</div>';
+                (b.traces || []).slice(0, 3).forEach(function (r) { h += '<div class="muted">&nbsp; traceroute ' + fmtSec(r[1]) + ': ' + traceResult(r) + '</div>'; });
+                if (b.traces && b.traces.length > 3) h += '<div class="muted">&nbsp; … još ' + (b.traces.length - 3) + ' (popis ispod grafa)</div>';
             }
         });
         if (!h) { tip.style.display = 'none'; cur.style.display = 'none'; return; }
@@ -771,6 +802,63 @@ function chart(elId, title, lines, fails, bands, tmin, tmax, unit, H, minMax) {
     });
     svg.addEventListener('dblclick', function () { if (graph.zoom) { graph.zoom = null; drawGraph(); } });
 }
+// ------------------------------------------------------------------ traceroute list under the charts
+// d.tr rows: [i, time, test id, ok, reason, target, address, hops, last hop no, last hop ip, route changed, error, outage start, ms]
+function traceResult(r) {
+    if (r[3]) return 'cilj dosegnut u ' + r[8] + (r[8] == 1 ? ' skoku' : ' skokova') + (r[13] != null ? ', ' + n1(r[13]) + ' ms' : '');
+    if (r[8] == null) return '<span class="err">' + esc(r[11] || 'nijedan skok ne odgovara') + '</span>';
+    return '<span class="err">veza radi do skoka ' + r[8] + ' (' + esc(r[9]) + ')</span>';
+}
+function drawTraces(d, from, to) {
+    var el = document.getElementById('traceBox');
+    var list = d.tr.filter(function (r) { return r[1] >= from && r[1] <= to; }).reverse();
+    if (list.length == 0) { el.innerHTML = ''; return; }
+    var max = graph.trMax || 30, h = '<b>Traceroute</b> <span class="muted">(' + list.length + ' u prikazu, najnoviji prvi – kliknite red za skokove)</span>';
+    h += '<table><tr><th>Vrijeme</th><th>Cilj</th><th>Povod</th><th>Rezultat</th><th>Ruta</th></tr>';
+    list.slice(0, max).forEach(function (r) {
+        var open = graph.trOpen == r[0];
+        h += '<tr class="trRow' + (open ? ' open' : '') + '" onclick="toggleTrace(' + r[0] + ')"><td>' + esc(fmt(r[1])) + '</td><td>' + esc(r[5]) + (r[6] && r[6] != r[5] ? ' <span class="muted">(' + esc(r[6]) + ')</span>' : '') + '</td>'
+            + '<td>' + esc(REASON[r[4]] || r[4]) + (r[4] == 'outage' && r[12] ? ' <span class="muted">(od ' + esc(fmtSec(r[12])) + ')</span>' : '') + '</td><td>' + traceResult(r) + '</td>'
+            + '<td>' + (r[10] ? '<span class="diff">ruta promijenjena</span>' : '') + '</td></tr>';
+        if (open) h += '<tr><td colspan="5" class="hops" id="trHops">' + (graph.trHops && graph.trHops.i == r[0] ? hopsTable(graph.trHops) : 'Učitavam...') + '</td></tr>';
+    });
+    h += '</table>';
+    if (list.length > max) h += '<a onclick="graph.trMax = ' + (max + 100) + '; drawGraph()">prikaži još ' + Math.min(100, list.length - max) + '</a>';
+    el.innerHTML = h;
+}
+function toggleTrace(i) {
+    if (graph.trOpen == i) { graph.trOpen = null; drawGraph(); return; }
+    graph.trOpen = i;
+    drawGraph();
+    if (graph.trHops && graph.trHops.i == i) return;
+    get('sttrace', '&id=' + encodeURIComponent(graph.id) + '&i=' + i).then(function (t) {
+        if (!graph || graph.trOpen != i) return;
+        t.i = i;
+        graph.trHops = t;
+        var c = document.getElementById('trHops');
+        if (c) c.innerHTML = t.error ? '<span class="err">' + esc(t.error) + '</span>' : hopsTable(t);
+    });
+}
+function hopsTable(t) {
+    if (t.error) return '<span class="err">' + esc(t.error) + '</span>';
+    var lastOk = -1;
+    t.hops.forEach(function (x, k) { if (x.ip) lastOk = k; });
+    var h = '<div class="muted">' + esc(fmt(t.t)) + ' · ' + esc(t.srv) + (t.dst && t.dst != t.srv ? ' (' + esc(t.dst) + ')' : '') + ' · ' + esc(REASON[t.reason] || t.reason) + (t.sec != null ? ' · trajalo ' + n1(t.sec) + ' s' : '') + '</div>';
+    if (t.err) h += '<div class="err">' + esc(t.err) + '</div>';
+    if (t.hops.length == 0) return h;
+    h += '<table><tr><th>Skok</th><th>IP adresa</th><th>Ime</th><th>RTT 1</th><th>RTT 2</th><th>RTT 3</th><th>Izgubljeno</th>' + (t.prev ? '<th>Prethodna ruta (' + esc(fmt(t.prev.t)) + ')</th>' : '') + '</tr>';
+    t.hops.forEach(function (x, k) {
+        var ms = function (v) { return v == null ? '*' : n1(v) + ' ms'; };
+        var was = t.prev ? (t.prev.ips[k] || '') : null, diff = t.prev && x.ip && was != x.ip;
+        h += '<tr class="' + (k == lastOk && !t.reached ? 'lastOk' : (x.ip ? '' : 'dead')) + '"><td>' + x.n + '</td><td>' + (x.ip ? esc(x.ip) : '*') + '</td><td>' + esc(x.name || '') + '</td>'
+            + '<td>' + ms(x.ms[0]) + '</td><td>' + ms(x.ms[1]) + '</td><td>' + ms(x.ms[2]) + '</td><td>' + (x.lost ? x.lost + ' / 3' : '') + '</td>'
+            + (t.prev ? '<td' + (diff ? ' class="diff"' : '') + '>' + esc(was || '–') + '</td>' : '') + '</tr>';
+    });
+    h += '</table>';
+    if (!t.reached && lastOk >= 0) h += '<div class="muted">Označeno: zadnji skok koji odgovara – veza je prekinuta iza njega.</div>';
+    return h;
+}
+
 function period(a, b) {
     var da = new Date(a), db = new Date(b), hm = function (d) { return d.toLocaleTimeString('hr-HR', { hour: '2-digit', minute: '2-digit' }); };
     var day = function (d) { return d.getDate() + '. ' + (d.getMonth() + 1) + '.'; };
@@ -781,7 +869,7 @@ function period(a, b) {
 // Paints the title, legend, ping summary and the charts onto a canvas (2x) and downloads it.
 function savePng() {
     if (!graph) return;
-    var box = document.getElementById('graphBox'), parts = ['legend', 'pingSummary', 'speedChart', 'pingChart', 'lossChart', 'oraChart'].map(function (x) { return document.getElementById(x); });
+    var box = document.getElementById('graphBox'), parts = ['legend', 'pingSummary', 'speedChart', 'pingChart', 'lossChart', 'oraChart', 'traceBox'].map(function (x) { return document.getElementById(x); });
     var visible = parts.filter(function (el) { return el.offsetHeight > 0; });
     var top0 = visible[0].getBoundingClientRect().top, left0 = box.getBoundingClientRect().left + 10;
     var bottom = Math.max.apply(null, visible.map(function (el) { return el.getBoundingClientRect().bottom; }));

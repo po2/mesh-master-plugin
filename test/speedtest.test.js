@@ -78,11 +78,14 @@ test('speedtest: agent script carries the parameters and the runner', () => {
     const s = ctlScript({ action: 'setup', key: 'k', tests: [{ type: 'ping', target: "x'y" }] });
     const b64 = /FromBase64String\('([^']+)'\)\) \| ConvertFrom-Json/.exec(s)[1];
     assert.deepStrictEqual(JSON.parse(Buffer.from(b64, 'base64').toString('utf8')).tests[0].target, "x'y");
-    const { TASKFUNCS, PINGER, COMMON } = require('../lib/speedtest-agent.js');
+    const { TASKFUNCS, PINGER, TRACER, COMMON } = require('../lib/speedtest-agent.js');
     const embedded = [...s.matchAll(/FromBase64String\('([^']*)'\)\), \$bom\)/g)].map((m) => Buffer.from(m[1], 'base64').toString('utf8'));
-    assert.deepStrictEqual(embedded, [RUNNER, PINGER], 'setup writes runner.ps1 and pinger.ps1');
-    assert.strictEqual([...ctlScript({ action: 'status' }).matchAll(/FromBase64String\(''\)\), \$bom\)/g)].length, 2, 'scripts only sent for setup');
-    assert.ok(!/\$\{|`/.test(PINGER), 'no template literal syntax in the pinger');
+    assert.deepStrictEqual(embedded, [RUNNER, PINGER, TRACER], 'setup writes runner.ps1, pinger.ps1 and tracer.ps1');
+    assert.strictEqual([...ctlScript({ action: 'status' }).matchAll(/FromBase64String\(''\)\), \$bom\)/g)].length, 3, 'scripts only sent for setup');
+    assert.ok(!/\$\{|`/.test(PINGER + TRACER), 'no template literal syntax in the pinger and the tracer');
+    assert.ok(/^\s*param\(/.test(TRACER), 'param() first in tracer.ps1');
+    assert.ok(TRACER.includes(COMMON) && /function TraceRoute/.test(COMMON) && /-Depth 6/.test(COMMON), 'the hops are written whole');
+    assert.ok(/TraceOutage \$st/.test(PINGER) && /-File', \$Tracer/.test(PINGER) && /trCount -ge 24/.test(PINGER), 'the ping starts a traceroute at an outage');
     // scheduled tasks: only root folder tasks that run our own script are touched
     for (const script of [RUNNER, PINGER, CTL]) {
         assert.ok(script.includes(COMMON) && script.includes(TASKFUNCS) && !/__(TASKFUNCS|COMMON)__/.test(script));
@@ -501,4 +504,73 @@ test('speedtest: iperf3', async () => {
     assert.ok(lines[0].includes(';TCP retransmisije;Oracle TCP spajanje (ms);'));
     assert.ok(lines[1].includes(';iperf3 10.7.90.25:5202;Da;93,5;41,2;') && lines[1].endsWith(';17;;;;;'), lines[1]);
     assert.strictEqual(JSON.parse(get(e, { api: 'strows', id: 'node//win1' }).body).rows[0][10], 17);
+});
+
+test('speedtest: traceroute', async () => {
+    const e = env();
+    const { cleanTests, testLabel, parseOutput } = e.st._internal;
+    const now = Date.parse('2026-12-08T10:00:00Z');
+    const c = cleanTests([{ type: 'trace', interval: 15, days: 3, target: '8.8.8.8' }, { type: 'trace', interval: 'once', target: 'erp.firma.hr' }, { type: 'ping', days: 1, target: '1.1.1.1' }, { type: 'ping', days: 1, target: '9.9.9.9', trace: false }], now);
+    assert.ifError(c.error);
+    assert.deepStrictEqual([c.tests[0].sig, c.tests[1].sig, c.tests[1].once], ['trace|8.8.8.8', 'once|trace|erp.firma.hr', true]);
+    assert.deepStrictEqual([c.tests[2].trace, c.tests[3].trace], [true, false], 'traceroute at an outage is on unless switched off');
+    assert.strictEqual(testLabel(c.tests[0]), 'Traceroute 8.8.8.8');
+    assert.strictEqual(testLabel(c.tests[1]), 'Traceroute erp.firma.hr – jednokratno');
+    assert.strictEqual(testLabel(c.tests[2]), 'Ping 1.1.1.1 (neprekidno, traceroute pri prekidu)');
+    assert.strictEqual(testLabel(c.tests[3]), 'Ping 9.9.9.9 (neprekidno)');
+    assert.ok(cleanTests([{ type: 'trace', interval: 15, days: 3, target: '8.8.8.8 & calc' }], now).error);
+    const agent = require('../lib/speedtest-agent.js');
+    assert.ok(/'trace' \{ .*TraceInto \$row/.test(agent.RUNNER) && /if \(\[string\]\$t\.type -eq 'trace'\) \{ WriteTrace \$row; return \}/.test(agent.RUNNER));
+    assert.ok(/MMRT/.test(agent.CTL) && /sinceT/.test(agent.CTL));
+
+    const hop = (n, ip, ms) => ({ n, ip, ms: ip ? ms : [null, null, null], lost: ip ? 0 : 3 });
+    const tid = c.tests[0].id, pid = c.tests[2].id;
+    const trows = [
+        { t: '2026-12-08T10:00:05.000Z', id: tid, type: 'trace', reason: 'sched', ok: true, srv: '8.8.8.8', dst: '8.8.8.8', reached: true, ping: 11, hops: [hop(1, '192.168.1.1', [1, 1, 2]), Object.assign(hop(2, '10.0.0.1', [5, 6, 5]), { name: 'gw.isp.hr' }), hop(3, '8.8.8.8', [11, 11, 12])] },
+        { t: '2026-12-08T10:15:05.000Z', id: tid, type: 'trace', reason: 'sched', ok: true, srv: '8.8.8.8', dst: '8.8.8.8', reached: true, ping: 14, hops: [hop(1, '192.168.1.1', [1, 1, 2]), hop(2, '10.0.0.9', [5, 6, 5]), hop(3, '8.8.8.8', [14, 14, 15])] },
+        { t: '2026-12-08T10:20:09.000Z', id: pid, type: 'trace', reason: 'outage', outFrom: '2026-12-08T10:19:58.000Z', ok: false, srv: '1.1.1.1', dst: '1.1.1.1', reached: false, err: 'cilj nije dosegnut, zadnji odgovor: skok 1 (192.168.1.1)', hops: [hop(1, '192.168.1.1', [1, 2, 1]), hop(2, null), hop(3, null), hop(4, null), hop(5, null), hop(6, null)] }
+    ];
+    const out = 'MMRT ' + zlib.gzipSync(trows.map((r) => JSON.stringify(r)).join('\n')).toString('base64');
+    assert.strictEqual(parseOutput(out).traceRows.length, 3);
+
+    // fetched with the other results, in parts after "since"
+    e.webserver.wsagents['node//win1'] = {};
+    e.agents['node//win1'] = (p) => {
+        if (p.action === 'results') {
+            assert.strictEqual(p.maxT, 1000);
+            const left = trows.filter((r) => !p.sinceT || r.t > p.sinceT);
+            if (left.length === 0) return status({ tests: c.tests, traceCount: 3 });
+            return status({ tests: c.tests, traceCount: 3, more: left.length > 2 }) + '\n' + 'MMRT ' + zlib.gzipSync(left.slice(0, 2).map((r) => JSON.stringify(r)).join('\n')).toString('base64');
+        }
+        return status({ tests: c.tests });
+    };
+    post(e, { api: 'stschedule', nodeids: 'node//win1', tests: JSON.stringify([{ type: 'trace', interval: 15, days: 3, target: '8.8.8.8' }]) });
+    await wait();
+    post(e, { api: 'strefresh', id: 'node//win1' });
+    await wait(); await wait();
+    const resultCalls = e.sent.filter((x) => x.params.action === 'results');
+    assert.deepStrictEqual(resultCalls.map((x) => x.params.sinceT), ['', '2026-12-08T10:15:05.000Z']);
+    const st = JSON.parse(get(e, { api: 'st' }).body).nodes[0];
+    assert.deepStrictEqual([st.cachedTr, st.remoteTraceCount, st.traceLast.reason, st.traceLast.ok], [3, 3, 'outage', false]);
+
+    // list: route change, the outage trace; one trace with its hops
+    const g = JSON.parse(get(e, { api: 'strows', id: 'node//win1' }).body);
+    assert.strictEqual(g.tr.length, 3);
+    assert.deepStrictEqual(g.tr.map((x) => x[10]), [0, 1, 0], 'second route differs from the first');
+    assert.deepStrictEqual([g.tr[2][3], g.tr[2][4], g.tr[2][8], g.tr[2][9], g.tr[2][12]], [0, 'outage', 1, '192.168.1.1', Date.parse('2026-12-08T10:19:58.000Z')]);
+    const d = JSON.parse(get(e, { api: 'sttrace', id: 'node//win1', i: '1' }).body);
+    assert.deepStrictEqual([d.hops.length, d.hops[1].ip, d.prev.ips[1]], [3, '10.0.0.9', '10.0.0.1']);
+    assert.strictEqual(get(e, { api: 'sttrace', id: 'node//win1', i: '9' }).code, 404);
+
+    // CSV: one row per hop
+    const lines = get(e, { api: 'stcsv', id: 'node//win1', kind: 'trace' }).body.split('\r\n').filter((l) => l);
+    assert.ok(lines[0].includes('Skok;IP adresa;Ime;RTT 1 (ms)'));
+    assert.strictEqual(lines.length, 1 + 3 + 3 + 6);
+    assert.ok(lines[2].includes(';10.0.0.1;gw.isp.hr;5;6;5;0;'), lines[2]);
+    assert.ok(lines[12].includes('prekid veze') && lines[12].includes(';*;') && lines[12].includes('cilj nije dosegnut'), lines[12]);
+
+    // deleting the results removes the traceroutes too
+    e.agents['node//win1'] = () => status({});
+    post(e, { api: 'ststop', id: 'node//win1', deleteData: '1' });
+    assert.ok(!fs.existsSync(e.st._internal.cacheFile('node//win1', 'trace')));
 });
