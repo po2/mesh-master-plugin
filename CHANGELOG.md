@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.12.1
+- Ispravak: traceroute rezultati nisu se preuzimali s računala na server, pa su graf i CSV „traceroute“ bili prazni. Na računalu su se ispravno spremali. Nakon nadogradnje „Osvježi“ preuzme i sve dosadašnje.
+
 ## 0.12.0
 - Speedtest: novi test **Traceroute** prema IP adresi ili domeni: za svaki skok IP adresa, ime (reverse DNS), 3 vremena odziva i izgubljeni odgovori, najviše 30 skokova. Radi vlastitim pingovima s rastućim TTL-om (ne preko `tracert.exe`, pa ne ovisi o jeziku Windowsa); na računalu se ništa ne instalira. Pokreće se:
   - **jednokratno, odmah** na jednom računalu (rezultat se sam preuzme),

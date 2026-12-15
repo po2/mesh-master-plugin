@@ -522,6 +522,10 @@ test('speedtest: traceroute', async () => {
     const agent = require('../lib/speedtest-agent.js');
     assert.ok(/'trace' \{ .*TraceInto \$row/.test(agent.RUNNER) && /if \(\[string\]\$t\.type -eq 'trace'\) \{ WriteTrace \$row; return \}/.test(agent.RUNNER));
     assert.ok(/MMRT/.test(agent.CTL) && /sinceT/.test(agent.CTL));
+    // PowerShell names ignore case: in the actions $p would overwrite $P (the parameters from the server)
+    const results = agent.CTL.substring(agent.CTL.indexOf("'results' {"), agent.CTL.indexOf("'stop' {"));
+    assert.ok(/\$traceL = NewLines \$TraceFile \(\[string\]\$P\.sinceT\) \(\[int\]\$P\.maxT\)/.test(results));
+    assert.ok(!/^\s*\$p\s*=/im.test(results.replace(/\$P\b/g, '')), 'no $p in the results action');
 
     const hop = (n, ip, ms) => ({ n, ip, ms: ip ? ms : [null, null, null], lost: ip ? 0 : 3 });
     const tid = c.tests[0].id, pid = c.tests[2].id;
