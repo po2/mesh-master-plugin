@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.14.1
+- Ispravak: dok je otvoren Mesh Master, u lijevom izborniku novog sučelja više nije označena i ikona *My Devices* (ili stranica s koje ste došli), nego samo ikona Mesh Mastera.
+
 ## 0.14.0
 - **Serijski brojevi računala** – tab je uređen kao u pluginu Mesh Master - Serial Numbers (0.4.2), a tekstovi su ostali na hrvatskom:
   - Izgled kao MeshCentralova stranica My Users. Stranica prati odabranu temu, svijetli/tamni način i vlastiti CSS, u novom i u klasičnom sučelju.
