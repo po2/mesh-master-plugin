@@ -3,72 +3,199 @@
 <head>
 <meta charset="utf-8" />
 <title>Mesh Master – serijski brojevi</title>
+<script>
+"use strict";
+// The look comes from the MeshCentral page around this one: its style sheets (including the selected theme and any
+// custom CSS), light/dark mode and background are copied here, and again whenever they change.
+(function () {
+    var p, doc;
+    try { p = window.parent; if ((p === window) || !p.document.getElementById('p43iframe')) return; doc = p.document; } catch (ex) { return; }
+    var root = document.documentElement, skip = /\/(ol|ol3-contextmenu|xterm|flatpickr|select2[^\/]*?)(\.min)?\.css/i;
+    var links = [], anchor = document.currentScript;
+
+    function background() {
+        var frame = p.document.getElementById('p43iframe');
+        root.style.setProperty('--page-color', p.getComputedStyle(frame).color);
+        for (var e = frame; e; e = e.parentElement) {
+            var c = p.getComputedStyle(e).backgroundColor;
+            if (c && (c !== 'transparent') && !/^rgba\(.*,\s*0\)$/.test(c)) { root.style.setProperty('--page-bg', c); return; }
+        }
+    }
+    function show() { root.style.visibility = ''; }
+    function loaded() { background(); if (links.every(function (l) { return l.done; })) show(); }
+    function sync() {
+        var mode = doc.documentElement.getAttribute('data-bs-theme');
+        if (mode) root.setAttribute('data-bs-theme', mode); else root.removeAttribute('data-bs-theme');
+        if (document.body) document.body.classList.toggle('night', doc.body.classList.contains('night'));
+        var from = [].filter.call(doc.querySelectorAll('link[rel~="stylesheet"]'), function (l) { return l.href && !skip.test(l.href); });
+        while (links.length > from.length) links.pop().remove();
+        from.forEach(function (l, i) {
+            var mine = links[i];
+            if (!mine) {
+                mine = links[i] = document.createElement('link');
+                mine.rel = 'stylesheet';
+                mine.onload = mine.onerror = function () { mine.done = true; loaded(); };
+                anchor.parentNode.insertBefore(mine, anchor);   // before this page's own <style>
+            }
+            if (mine.href !== l.href) { mine.done = false; mine.href = l.href; }
+        });
+        background();
+    }
+
+    // MeshCentral makes the panel's frame lower than the space there is: use all of it, down to the footer or the
+    // bottom of the window. Never more than that, so MeshCentral's page does not get a scroll bar of its own.
+    var frame = doc.getElementById('p43iframe'), own = null, fitted = null;
+    function fit() {
+        var s = frame.style, html = doc.documentElement;
+        if (s.height !== fitted) own = { height: s.height, maxHeight: s.maxHeight };      // (re)set by MeshCentral
+        if (!frame.offsetParent) return;        // panel not shown
+        var top = frame.getBoundingClientRect().top;
+        s.display = 'block';        // inline, it would leave a few pixels below for text
+        s.maxHeight = 'none';
+        // down to the bottom of the window first, then only as far as the layout around it has room
+        s.height = Math.max(html.clientHeight - top, 0) + 'px';
+        var bottom = html.clientHeight;
+        ['column_l', 'footer'].forEach(function (id) {
+            var e = doc.getElementById(id), r = (e && e.offsetHeight) ? e.getBoundingClientRect() : null;
+            if (r) bottom = Math.min(bottom, (id === 'footer') ? r.top : r.bottom);
+        });
+        var h = Math.floor(bottom - top - 4);
+        s.height = Math.max(h, 0) + 'px';
+        h -= Math.max(html.scrollHeight - html.clientHeight, 0);       // what is below the frame has to fit too
+        if (h >= 150) { s.height = h + 'px'; fitted = s.height; }
+        else { s.height = own.height; s.maxHeight = own.maxHeight; fitted = null; }      // very low window
+        styles.takeRecords();       // these changes are ours
+    }
+    var sizes = new p.ResizeObserver(fit), styles = new p.MutationObserver(fit);
+    [doc.getElementById('p43'), doc.getElementById('column_l'), doc.getElementById('footer')].forEach(function (e) { if (e) sizes.observe(e); });
+    styles.observe(frame, { attributes: true, attributeFilter: ['style'] });
+    p.addEventListener('resize', fit);
+    fit();
+
+    root.style.visibility = 'hidden';       // no flash of the unstyled page
+    setTimeout(show, 1500);
+    sync();
+    document.addEventListener('DOMContentLoaded', sync);
+    var watch = new p.MutationObserver(sync);
+    watch.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-bs-theme'] });
+    watch.observe(doc.body, { attributes: true, attributeFilter: ['class', 'style'] });
+    watch.observe(doc.head, { childList: true, subtree: true, attributes: true, attributeFilter: ['href'] });
+    doc.addEventListener('load', background, true);     // the page's own style sheet arrived after the copy here
+    window.addEventListener('pagehide', function () {
+        watch.disconnect(); sizes.disconnect(); styles.disconnect();
+        doc.removeEventListener('load', background, true);
+        p.removeEventListener('resize', fit);
+        // another plugin's page gets the frame as MeshCentral made it
+        if (own && (frame.style.height === fitted)) { frame.style.height = own.height; frame.style.maxHeight = own.maxHeight; frame.style.display = ''; }
+    });
+})();
+</script>
 <style>
-    body { font-family: Arial, Helvetica, sans-serif; font-size: 13px; margin: 8px; color: #222; background: #fff; }
-    h2 { font-size: 16px; margin: 4px 0 10px; }
-    .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 8px; }
-    #q { font-size: 15px; padding: 4px 6px; width: 360px; max-width: 100%; }
-    table { border-collapse: collapse; width: 100%; margin: 6px 0; }
-    th, td { border: 1px solid #ccc; padding: 4px 6px; text-align: left; vertical-align: top; }
-    th { background: #eee; position: sticky; top: 0; cursor: pointer; user-select: none; white-space: nowrap; }
-    td.sn { font-family: Consolas, monospace; white-space: nowrap; }
-    .muted { color: #777; }
-    .err { color: #c00; }
-    .on { color: #090; }
-    .off { color: #aaa; }
-    mark { background: #ffe066; padding: 0; }
-    a { color: #036; cursor: pointer; }
-    button, input[type=button] { cursor: pointer; }
-    .tabs { display: flex; border-bottom: 2px solid #036; margin: 0 0 12px; }
-    .tabs a { padding: 7px 16px; margin-right: 3px; background: #e6e9ee; color: #036; text-decoration: none; border: 1px solid #c5cbd4; border-bottom: none; border-radius: 5px 5px 0 0; font-weight: bold; }
-    .tabs a.on { background: #036; color: #fff; border-color: #036; cursor: default; }
-    .tabs a:not(.on):hover { background: #d5dbe4; }
-    #tabs { display: none; }
-    body.admin #tabs { display: flex; }
+    /* Only the layout and what MeshCentral's style sheets do not have. The toolbar stays, the table scrolls (as in My Users) */
+    html, body { height: 100%; }
+    body { margin: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--page-bg, #fff) !important; }
+    html:not([data-bs-theme]) body { color: var(--page-color, #222); }     /* classic UI */
+    body:not(.framed) { padding: 8px; box-sizing: border-box; font-family: Arial, Helvetica, sans-serif; }
+    h2 { font-size: 20px; margin: 4px 0 10px; }
+    .framed h2 { display: none; }
+    .style14.tools { height: auto; width: auto; display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px; }
+    .cols { position: relative; }
+    #colbtn { display: flex; padding: 5px; border: 0; border-radius: 4px; background: none; color: inherit; cursor: pointer; }     /* plain icon, as the settings icon in My Users */
+    #colbtn:hover, #colbtn[aria-expanded=true] { background: rgba(128, 128, 128, .3); }
+    #colmenu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 5; box-sizing: border-box; max-height: calc(100vh - 60px); overflow: auto; padding: 8px 12px; white-space: nowrap;
+        background: var(--bs-body-bg, var(--page-bg, #fff)); border: 1px solid rgba(128, 128, 128, .5); border-radius: 4px; box-shadow: 0 4px 12px rgba(0, 0, 0, .3); }
+    #colmenu[hidden] { display: none; }
+    #colmenu label { display: block; margin: 0; padding: 2px 0; cursor: pointer; }
+    #colmenu input[type=button] { margin-top: 6px; }
+    #q { width: 300px; max-width: 100%; }
+    .tools label { margin: 0 8px; }
+    #count { margin-left: auto; padding-right: 4px; }
+    #out { flex: 1; min-height: 0; overflow: auto; }
+    /* separate borders: collapsed ones scroll away from the sticky header and rows show through the gap */
+    #out table { border-collapse: separate; border-spacing: 0; width: 100%; margin: 0; }
+    #out th, #out td { text-align: left; vertical-align: top; }
+    #out th { position: sticky; top: 0; z-index: 1; box-shadow: 0 -2px 0 var(--page-bg, #fff); cursor: pointer; user-select: none; white-space: nowrap; }
+    /* newer UI: smaller than MeshCentral's own tables, so more rows and columns fit (the classic UI is 13px already) */
+    html[data-bs-theme] #out, html[data-bs-theme] .tools label, html[data-bs-theme] #count, html[data-bs-theme] #colmenu { font-size: 13px; line-height: 1.35; }
+    #out table.bs th, #out table.bs td { padding: 4px 6px; }
+    #out table:not(.bs) th, #out table:not(.bs) td { padding: 4px 6px; border-bottom: 1px solid rgba(128, 128, 128, .4); }
+    #out table:not(.bs) th { background: var(--page-bg, #fff); color: gray; }
+    #out table:not(.bs) tr:hover td { background: rgba(128, 128, 128, .15); }
+    .pc { display: flex; }
+    .pcicon { flex: none; margin: 1px 8px 0 0; }
+    body:not(.framed) .pcicon { width: 16px; height: 16px; background: url(images/icons16.png) calc(var(--n) * -16px) 0; }
+    body:not(.framed) .gray { filter: grayscale(100%) opacity(60%); }
+    #out td { white-space: nowrap; }     /* one line per computer */
+    td.os { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+    .muted { opacity: .65; }
+    .err { color: #dc3545; }
+    .note { margin: 8px; }
+    mark { background: #ffe066 !important; color: #000 !important; padding: 0 !important; }
+    /* Mesh Master's tabs (site administrators): the same look as on the other tabs' pages */
+    .tabs { display: none; flex: none; border-bottom: 2px solid #036; margin: 0 0 12px; font-family: Arial, Helvetica, sans-serif; font-size: 13px; line-height: normal; }
+    .framed .tabs { margin: 8px 8px 12px; }
+    body.admin .tabs { display: flex; }
     body.admin h2 { display: none; }
+    .tabs a { padding: 7px 16px; margin-right: 3px; background: #e6e9ee; color: #036 !important; text-decoration: none !important; border: 1px solid #c5cbd4; border-bottom: none; border-radius: 5px 5px 0 0; font-weight: bold; }
+    .tabs a.on { background: #036; color: #fff !important; border-color: #036; cursor: default; }
+    .tabs a:not(.on):hover { background: #d5dbe4; }
 </style>
 </head>
 <body>
 <h2>Serijski brojevi računala</h2>
-<!-- Tabs only for site administrators (the other tab is admin-only) -->
+<!-- Tabs only for site administrators (the other tabs are admin-only) -->
 <div class="tabs" id="tabs"><a href="pluginadmin.ashx?pin=meshmaster">Pokretanje na više računala</a><a class="on">Serijski brojevi računala</a><a href="pluginadmin.ashx?pin=meshmaster&amp;page=speedtest">Speedtest</a></div>
-<div class="bar">
-    <input id="q" type="search" autofocus placeholder="Serijski broj, naziv računala ili model" oninput="render()" />
-    <label><input id="onlyMissing" type="checkbox" onchange="render()" /> samo bez serijskog broja</label>
-    <input type="button" value="Preuzmi CSV" onclick="downloadCsv()" />
-    <input type="button" value="Osvježi" onclick="load()" />
+<div class="tools style14">
+    <input type="button" class="btn btn-primary btn-sm" value="Preuzmi CSV" onclick="downloadCsv()" />
+    <input type="button" class="btn btn-secondary btn-sm" value="Osvježi" onclick="load()" />
+    <input id="q" type="search" class="form-control-sm" autofocus placeholder="Serijski broj, naziv računala ili model" oninput="render()" />
+    <label><input id="onlyMissing" type="checkbox" class="form-check-input" onchange="render()" /> samo bez serijskog broja</label>
     <span id="count" class="muted"></span>
+    <div class="cols" id="cols">
+        <button type="button" id="colbtn" title="Stupci" aria-label="Stupci" aria-haspopup="true" aria-expanded="false" aria-controls="colmenu" onclick="toggleMenu()">
+            <svg viewBox="0 0 18 18" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M2 1a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V3a2 2 0 0 0-2-2zm0 5h4v9H2zm6 0h3v9H8zm5 0h3v9h-3z"/></svg>
+        </button>
+        <div id="colmenu" role="group" aria-label="Stupci" hidden></div>
+    </div>
 </div>
-<div id="out" class="muted">Učitavam...</div>
-<p class="muted">Podaci su oni koje MeshCentral sprema o hardveru svakog računala (kao na kartici Details), od zadnjeg spajanja agenta, pa su uključena i računala koja su trenutno offline. Prikazana su računala na koja imate pravo pregleda detalja uređaja.</p>
+<div id="out"><p class="note muted">Učitavam...</p></div>
 
 <script>
 "use strict";
 // Inside MeshCentral (iframe): the panel title stays "Mesh Master" while switching tabs
 function panelTitle() { try { if (window.top !== window) { var t = window.top.document.getElementById('p43title'); if (t) t.textContent = 'Mesh Master'; } } catch (ex) { } }
-if (document.body.className === 'admin') panelTitle();
+if (document.body.classList.contains('admin')) panelTitle();
 // Remembered for the left menu item and for page reloads (sessionStorage is shared with MeshCentral's page)
 try { window.sessionStorage.setItem('meshmasterTab', 'serials'); } catch (ex) { }
 var BASE = 'pluginadmin.ashx?pin=meshmaster';
 var rows = [], sortKey = 'name', sortDir = 1, shown = [];
+// key, header, shown unless the user chooses otherwise. The computer's name is always shown.
 var COLS = [
-    ['name', 'Računalo'], ['group', 'Grupa'], ['manufacturer', 'Proizvođač'], ['model', 'Model'],
-    ['serial', 'Serijski broj'], ['chassisSerial', 'Serijski broj kućišta'], ['boardSerial', 'Serijski broj ploče'], ['time', 'Podaci od']
+    ['name', 'Računalo', true], ['os', 'OS', true], ['group', 'Grupa', true], ['manufacturer', 'Proizvođač', true], ['model', 'Model', true],
+    ['serial', 'Serijski broj', true], ['chassisSerial', 'Serijski broj kućišta', true], ['boardSerial', 'Serijski broj ploče', true],
+    ['assetTag', 'Asset tag', false], ['uuid', 'UUID', false], ['time', 'Podaci od', true]
 ];
+var STORE = 'meshmasterSerialColumns', choice = readChoice();      // { column: shown }, only what the user changed
+var NOTE = '<p class="note muted"><small>Podaci su oni koje MeshCentral sprema o hardveru svakog računala (kao na kartici Details), od zadnjeg spajanja agenta, pa su uključena i računala koja su trenutno offline. Prikazana su računala na koja imate pravo pregleda detalja uređaja.</small></p>';
+// The device's icon as in MeshCentral's own device list (style sheet classes j1, j2... and gray when offline)
+function icon(r) {
+    var n = parseInt(r.icon) || 1, state = r.online ? 'Online' : 'Offline';
+    return '<div class="pcicon j' + n + (r.online ? '' : ' gray') + '" style="--n:' + (n - 1) + '" role="img" title="' + state + '" aria-label="' + state + '"></div>';
+}
 var SEARCH = ['serial', 'chassisSerial', 'boardSerial', 'assetTag', 'uuid', 'name', 'model', 'manufacturer'];
 
 function esc(s) { if (s == null) return ''; return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
 // Serial numbers are often typed with or without spaces and dashes: compare without them
 function norm(s) { return String(s || '').toLowerCase().replace(/[\s\-_.:\/]/g, ''); }
-function fmtTime(t) { return t ? new Date(t).toLocaleDateString('hr-HR') : ''; }
+function fmtTime(t) { return t ? new Date(t).toLocaleDateString() : ''; }
 
 function load() {
-    document.getElementById('out').innerHTML = 'Učitavam...';
+    document.getElementById('out').innerHTML = '<p class="note muted">Učitavam...</p>';
     fetch(BASE + '&api=serials', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (d) {
-        if (d.error) { document.getElementById('out').innerHTML = '<span class="err">' + esc(d.error) + '</span>'; return; }
+        if (d.error) { document.getElementById('out').innerHTML = '<p class="note err">' + esc(d.error) + '</p>'; return; }
         rows = d.rows || [];
         render();
-    }).catch(function (e) { document.getElementById('out').innerHTML = '<span class="err">Greška: ' + esc(e) + '</span>'; });
+    }).catch(function (e) { document.getElementById('out').innerHTML = '<p class="note err">Greška: ' + esc(e) + '</p>'; });
 }
 
 function matches(r, q) {
@@ -89,7 +216,51 @@ function hl(v, q) {
     return esc(v.substring(0, a)) + '<mark>' + esc(v.substring(a, b)) + '</mark>' + esc(v.substring(b));
 }
 
+// ---- choice of columns, kept in this browser
+function readChoice() {
+    try { var c = JSON.parse(localStorage.getItem(STORE)); return (c && (typeof c === 'object')) ? c : {}; } catch (ex) { return {}; }
+}
+function isShown(col) { return (col[0] === 'name') || ((typeof choice[col[0]] === 'boolean') ? choice[col[0]] : col[2]); }
+function setColumn(k, on) {
+    choice[k] = on;
+    saveChoice();
+}
+function resetColumns() { choice = {}; saveChoice(); drawMenu(); document.getElementById('colreset').focus(); }
+function saveChoice() {
+    try { localStorage.setItem(STORE, JSON.stringify(choice)); } catch (ex) { }
+    // never sorted by a column that is not there
+    if (!COLS.some(function (c) { return (c[0] === sortKey) && isShown(c); })) { sortKey = 'name'; sortDir = 1; }
+    render();
+}
+function drawMenu() {
+    document.getElementById('colmenu').innerHTML = COLS.slice(1).map(function (c) {
+        return '<label><input type="checkbox" class="form-check-input" onchange="setColumn(\'' + c[0] + '\', this.checked)"' + (isShown(c) ? ' checked' : '') + ' /> ' + c[1] + '</label>';
+    }).join('') + '<input type="button" id="colreset" class="btn btn-secondary btn-sm" value="Zadani stupci" onclick="resetColumns()" />';
+}
+function toggleMenu(open) {
+    var m = document.getElementById('colmenu');
+    if (open === undefined) open = m.hidden;
+    if (open) drawMenu();
+    m.hidden = !open;
+    document.getElementById('colbtn').setAttribute('aria-expanded', String(open));
+}
+
 function sortBy(k) { if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = 1; } render(); }
+
+// "Microsoft Windows 11 Pro" -> "Windows 11 Pro" in the table (the full name is in the tooltip and the CSV)
+function osName(s) { return String(s || '').replace(/^Microsoft (?=Windows)/, ''); }
+
+function td(k, r, i, q) {
+    switch (k) {
+        case 'name': return '<td><div class="pc">' + icon(r) + '<div><a href="#" onclick="openDevice(' + i + '); return false">' + hl(r.name, q) + '</a></div></div></td>';
+        case 'os': return '<td class="os" title="' + esc(r.os) + '">' + esc(osName(r.os)) + '</td>';
+        case 'group': return '<td>' + esc(r.group) + '</td>';
+        case 'manufacturer': case 'model': return '<td>' + hl(r[k], q) + '</td>';
+        case 'serial': return '<td class="sn">' + (r.serial ? hl(r.serial, q) : '<span class="muted">—</span>') + '</td>';
+        case 'time': return '<td>' + (r.noInfo ? '<span class="muted" title="Agent još nije poslao podatke o hardveru">nema podataka</span>' : esc(fmtTime(r.time))) + '</td>';
+        default: return '<td class="sn">' + hl(r[k], q) + '</td>';      // other serial numbers, asset tag, UUID
+    }
+}
 
 function render() {
     var q = norm(document.getElementById('q').value), missing = document.getElementById('onlyMissing').checked;
@@ -97,30 +268,25 @@ function render() {
     shown.sort(function (a, b) {
         var x = a[sortKey], y = b[sortKey];
         if (sortKey === 'time') return ((x || 0) - (y || 0)) * sortDir;
-        return String(x || '').localeCompare(String(y || ''), 'hr', { sensitivity: 'base', numeric: true }) * sortDir;
+        if (sortKey === 'os') { x = osName(x); y = osName(y); }
+        return String(x || '').localeCompare(String(y || ''), undefined, { sensitivity: 'base', numeric: true }) * sortDir;
     });
     document.getElementById('count').innerHTML = 'Prikazano ' + shown.length + ' od ' + rows.length + ' računala';
-    if (rows.length === 0) { document.getElementById('out').innerHTML = '<span class="muted">Nema računala na koja imate pravo pregleda detalja.</span>'; return; }
-    if (shown.length === 0) { document.getElementById('out').innerHTML = '<span class="muted">Nijedno računalo ne odgovara pretrazi.</span>'; return; }
-    var h = '<table><tr>';
-    for (var c = 0; c < COLS.length; c++) h += '<th onclick="sortBy(\'' + COLS[c][0] + '\')">' + COLS[c][1] + (sortKey === COLS[c][0] ? (sortDir > 0 ? ' ▲' : ' ▼') : '') + '</th>';
-    h += '</tr>';
+    var cols = COLS.filter(isShown);
+    if (rows.length === 0) { document.getElementById('out').innerHTML = '<p class="note muted">Nema računala na koja imate pravo pregleda detalja.</p>'; return; }
+    if (shown.length === 0) { document.getElementById('out').innerHTML = '<p class="note muted">Nijedno računalo ne odgovara pretrazi.</p>'; return; }
+    var h = '<table class="table table-hover' + (document.documentElement.hasAttribute('data-bs-theme') ? ' bs' : '') + '"><thead><tr>';
+    for (var c = 0; c < cols.length; c++) h += '<th onclick="sortBy(\'' + cols[c][0] + '\')">' + cols[c][1] + (sortKey === cols[c][0] ? (sortDir > 0 ? ' ▲' : ' ▼') : '') + '</th>';
+    h += '</tr></thead><tbody>';
     var max = 2000;
     for (var i = 0; i < shown.length && i < max; i++) {
-        var r = shown[i];
-        h += '<tr><td><span class="' + (r.online ? 'on' : 'off') + '" title="' + (r.online ? 'Online' : 'Offline') + '">●</span> <a onclick="openDevice(' + i + ')">' + hl(r.name, q) + '</a>'
-            + (r.os ? '<div class="muted">' + esc(r.os) + '</div>' : '') + '</td>'
-            + '<td>' + esc(r.group) + '</td>'
-            + '<td>' + hl(r.manufacturer, q) + '</td>'
-            + '<td>' + hl(r.model, q) + '</td>'
-            + '<td class="sn">' + (r.serial ? hl(r.serial, q) : '<span class="muted">—</span>') + '</td>'
-            + '<td class="sn">' + (r.chassisSerial ? hl(r.chassisSerial, q) : '') + '</td>'
-            + '<td class="sn">' + (r.boardSerial ? hl(r.boardSerial, q) : '') + '</td>'
-            + '<td>' + (r.noInfo ? '<span class="muted" title="Agent još nije poslao podatke o hardveru">nema podataka</span>' : esc(fmtTime(r.time))) + '</td></tr>';
+        h += '<tr>';
+        for (c = 0; c < cols.length; c++) h += td(cols[c][0], shown[i], i, q);
+        h += '</tr>';
     }
-    h += '</table>';
-    if (shown.length > max) h += '<div class="muted">Prikazano prvih ' + max + ' – suzite pretragu ili preuzmite CSV.</div>';
-    document.getElementById('out').innerHTML = h;
+    h += '</tbody></table>';
+    if (shown.length > max) h += '<p class="note muted">Prikazano prvih ' + max + ' – suzite pretragu ili preuzmite CSV.</p>';
+    document.getElementById('out').innerHTML = h + NOTE;
 }
 
 // Opens the device in MeshCentral (this page normally runs in an iframe of the MeshCentral UI)
@@ -151,7 +317,10 @@ function downloadCsv() {
 }
 
 // Inside MeshCentral (iframe) the panel already shows the title
-try { if (window.top !== window) document.querySelector('h2').style.display = 'none'; } catch (ex) { }
+try { if (window.top !== window) document.body.classList.add('framed'); } catch (ex) { }
+document.addEventListener('mousedown', function (e) { if (!document.getElementById('cols').contains(e.target)) toggleMenu(false); });
+document.addEventListener('keydown', function (e) { if ((e.key === 'Escape') && !document.getElementById('colmenu').hidden) { toggleMenu(false); document.getElementById('colbtn').focus(); } });
+window.addEventListener('blur', function () { toggleMenu(false); });      // a click elsewhere in MeshCentral
 load();
 </script>
 </body>

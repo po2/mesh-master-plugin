@@ -50,10 +50,13 @@ Agent na odabranom računalu skenira lokalnu mrežu SNMP-om (UDP 161) i za svaki
 Ikona **Mesh Master** na dnu bočnog izbornika (odvojena razmakom, u oba MeshCentral sučelja) otvara pretragu serijskih brojeva svih računala; administratori je imaju kao tab *Serijski brojevi računala*. Mogu je koristiti **svi korisnici**: svatko vidi samo računala na koja ima pravo *Device Details* (pregled kartice Details).
 
 - Pretraga po serijskom broju (BIOS, kućište, matična ploča), asset tagu, UUID-u, nazivu računala, proizvođaču ili modelu; dovoljan je dio broja, a razmaci i crtice se zanemaruju.
-- Tablica: računalo (online/offline, OS), grupa, proizvođač, model, serijski brojevi i datum podataka; klik na računalo otvara njegovu stranicu. Stupci se sortiraju klikom na naslov.
+- Izgled prati MeshCentral: odabranu temu, svijetli/tamni način i vlastiti CSS, u novom i u klasičnom sučelju. Alatna traka ostaje na mjestu, a pomiče se samo tablica, koja koristi cijelu visinu prozora.
+- Tablica: računalo (s ikonom kao u popisu uređaja, siva kad je offline), OS, grupa, proizvođač, model, serijski brojevi i datum podataka. Svako računalo je u jednom redu, a klik na računalo otvara njegovu stranicu. Stupci se sortiraju klikom na naslov.
+- **Stupci** (ikona desno na alatnoj traci): izbor stupaca koji se prikazuju, pamti se u pregledniku. *Asset tag* i *UUID* zadano su skriveni; *Zadani stupci* vraća zadani izbor.
 - *Samo bez serijskog broja* – računala kod kojih firmware nema serijski broj (npr. „To be filled by O.E.M.“ se prikazuje kao prazno).
 - **Preuzmi CSV** – prikazani redovi, format za Excel.
-- Podaci su oni koje MeshCentral već sprema o hardveru (isti kao na kartici Details), od zadnjeg spajanja agenta. Na računalima se ništa ne pokreće, pa su uključena i offline računala.
+- Podaci su oni koje MeshCentral već sprema o hardveru (isti kao na kartici Details), od zadnjeg spajanja agenta. Na računalima se ništa ne pokreće, pa su uključena i offline računala. Server ih iz baze čita najviše jednom u 10 sekundi, a prava korisnika provjerava kod svakog zahtjeva.
+- Ista pretraga postoji i kao zaseban plugin [Mesh Master - Serial Numbers](https://github.com/po2/MeshMaster-SerialNumbers).
 
 ## Speedtest (Windows)
 

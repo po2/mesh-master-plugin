@@ -76,6 +76,51 @@ test('rights: every user sees only devices with the Device Details right', () =>
     assert.strictEqual(JSON.parse(get(plugin, { api: 'serials' }, { _id: 'user//ana', domain: '', siteadmin: 0 }).body).isAdmin, false);
 });
 
+test('database: read once for many requests, rights still checked for each one', (t) => {
+    let now = 1000000;
+    t.mock.method(Date, 'now', () => now);
+    let allowed = true, reads = 0;
+    const plugin = env((user) => (allowed && user._id === 'user//ana') ? DETAILS : 0);
+    const db = plugin.meshServer.db, orig = db.GetAllTypeNoTypeField, pending = [];
+    db.GetAllTypeNoTypeField = (type, d, f) => { reads++; pending.push(() => orig(type, d, f)); };
+    const flush = () => { while (pending.length) pending.shift()(); };
+    const ana = { _id: 'user//ana', domain: '' }, ivo = { _id: 'user//ivo', domain: '' };
+    const rows = (res) => JSON.parse(res.body).rows.length;
+
+    const a = get(plugin, { api: 'serials' }, ana), b = get(plugin, { api: 'serials' }, ivo);   // at the same time
+    flush();
+    assert.strictEqual(reads, 2, 'one read of the devices and one of sysinfo');
+    assert.deepStrictEqual([rows(a), rows(b)], [4, 0], "another user's rows are never shared");
+
+    allowed = false;
+    assert.strictEqual(rows(get(plugin, { api: 'serials' }, ana)), 0, 'rights taken away: applies to kept data too');
+    assert.strictEqual(reads, 2);
+
+    get(plugin, { api: 'serials' }, { _id: 'user/other/x', domain: 'other' }); flush();
+    assert.strictEqual(reads, 4, 'another domain has its own data');
+
+    now += 10000;
+    get(plugin, { api: 'serials' }, ana); flush();
+    assert.strictEqual(reads, 6, 'read again after 10 seconds');
+});
+
+test('database error: general message for the user, details only on the server, not kept', (t) => {
+    const log = t.mock.method(console, 'error', () => { });
+    const plugin = env(() => DETAILS);
+    const db = plugin.meshServer.db, orig = db.GetAllTypeNoTypeField;
+    const user = { _id: 'user//ana', domain: '' };
+    for (const failing of ['node', 'sysinfo']) {
+        db.GetAllTypeNoTypeField = (type, d, f) => (type === failing) ? f(new Error('connect db-host:27017')) : orig(type, d, f);
+        const res = get(plugin, { api: 'serials' }, user);
+        assert.strictEqual(res.code, 500);
+        assert.ok(JSON.parse(res.body).error && !res.body.includes('db-host'));
+    }
+    assert.strictEqual(log.mock.callCount(), 2);
+    assert.ok(String(log.mock.calls[0].arguments[1]).includes('db-host'));
+    db.GetAllTypeNoTypeField = orig;
+    assert.strictEqual(JSON.parse(get(plugin, { api: 'serials' }, user).body).rows.length, 4);
+});
+
 test('routing: serial page open to all users, bulk page still admin only', () => {
     const plugin = env(() => 0);
     const user = { _id: 'user//ana', domain: '', siteadmin: 0 };
@@ -119,7 +164,7 @@ test('browser: left menu item + Mesh Master panel', () => {
     for (const f of ['onWebUIStartupEnd', 'openMain', 'goPageEnd']) assert.ok(plugin.exports.includes(f), f);
     assert.ok(!plugin.exports.includes('openSerials'), 'toolbar button removed');
     const load = (dom, extra) => {
-        const ctx = vm.createContext(Object.assign({ document: dom.document, window: {}, setInterval: () => 1, clearInterval: () => { } }, extra || {}));
+        const ctx = vm.createContext(Object.assign({ document: dom.document, window: {}, setInterval: () => 1, clearInterval: () => { }, setTimeout: () => { } }, extra || {}));
         ctx.window = ctx;
         let src = 'var pluginHandler = { meshmaster: {} };\n';
         for (const f of plugin.exports) src += 'pluginHandler.meshmaster.' + f + ' = ' + plugin[f].toString() + ';\n';
@@ -146,11 +191,13 @@ test('browser: left menu item + Mesh Master panel', () => {
     assert.strictEqual(d.h1.firstChild.nodeValue, '');
     assert.strictEqual(d.back.style.display, 'none');
     assert.strictEqual(d.sub.style.display, 'none');
+    assert.ok(d.h1.classList.contains('fs-4') && d.h1.classList.contains('fw-bold') && d.h1.style.cssText.includes('margin:0'), 'title as in My Devices');
     assert.ok(item.classList.contains('lbbuttonsel') && !d.server.classList.contains('lbbuttonsel'), 'own item highlighted, not My Server');
 
     // elsewhere, then the plugin list's link (goPlugin -> page 43): MeshCentral's own panel again
     vm.runInContext('pluginHandler.meshmaster.goPageEnd(42); pluginHandler.meshmaster.goPageEnd(43);', ctx);
     assert.strictEqual(d.h1.firstChild.nodeValue, 'My Server Plugins - ');
+    assert.ok(!d.h1.classList.contains('fs-4') && (d.h1.style.cssText === ''), "MeshCentral's own title style again");
     assert.strictEqual(d.back.style.display, '');
     assert.ok(!item.classList.contains('lbbuttonsel'));
 
@@ -161,6 +208,7 @@ test('browser: left menu item + Mesh Master panel', () => {
     const ctx4 = load(d4, { sessionStorage: session, setTimeout: (f) => timers.push(f), userinfo: { siteadmin: 0xFFFFFFFF }, go: (x) => { pages4.push(x); vm.runInContext('pluginHandler.meshmaster.goPageEnd(' + x + ')', ctx4); } });
     vm.runInContext('pluginHandler.meshmaster.onWebUIStartupEnd(); pluginHandler.meshmaster.openMain();', ctx4);
     assert.strictEqual(store.meshmasterMode, 'menu');
+    timers.length = 0;                                      // the title style set again after the other plugins
     store.meshmasterTab = 'serials';                        // set by the serials page
     d4.frame.src = '';                                      // reload: new page, empty iframe
     vm.runInContext('window.meshmasterPanel = false; pluginHandler.meshmaster.goPageEnd(43);', ctx4);
@@ -211,8 +259,8 @@ test('browser: left menu item + Mesh Master panel', () => {
 test('browser: serial number search page logic', () => {
     // search + highlight in views/serials.html: matching ignores spaces/dashes
     const html = fs.readFileSync(path.join(__dirname, '..', 'views', 'serials.html'), 'utf8');
-    const script = /<script>([\s\S]*)<\/script>/.exec(html)[1].replace(/\nload\(\);\s*$/, '\n');
-    const c2 = vm.createContext({ document: { body: { className: '' } } });
+    const script = /<body>[\s\S]*<script>([\s\S]*)<\/script>/.exec(html)[1].replace(/\nload\(\);\s*$/, '\n');
+    const c2 = vm.createContext({ document: { body: { className: '', classList: { contains: () => false, add() { } } }, addEventListener() { } }, window: { addEventListener() { } } });
     vm.runInContext(script, c2);
     const r = { name: 'PC-1', serial: 'MB-1234 5678', model: 'X' };
     assert.ok(vm.runInContext('matches', c2)(r, vm.runInContext('norm', c2)('12345 678')));
@@ -220,4 +268,37 @@ test('browser: serial number search page logic', () => {
     assert.strictEqual(vm.runInContext('hl', c2)('MB-1234 5678', '345'), 'MB-12<mark>34 5</mark>678');
     assert.strictEqual(vm.runInContext('hl', c2)('<b>', 'b'), '&lt;<mark>b</mark>&gt;');
     assert.strictEqual(vm.runInContext('cell', c2)('=cmd'), "'=cmd");
+});
+
+test('browser: choice of columns', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'views', 'serials.html'), 'utf8');
+    const script = /<body>[\s\S]*<script>([\s\S]*)<\/script>/.exec(html)[1].replace(/\nload\(\);\s*$/, '\n');
+    const store = {};
+    const open = () => {
+        const els = {};
+        const document = { getElementById: (id) => els[id] || (els[id] = { value: '', focus() { }, setAttribute() { } }), documentElement: { hasAttribute: () => true }, body: { classList: { add() { }, contains: () => false } }, addEventListener() { } };
+        const c = vm.createContext({ document, localStorage: { getItem: (k) => (k in store) ? store[k] : null, setItem: (k, v) => { store[k] = v; } } });
+        c.window = { top: null, addEventListener() { } }; c.window.top = c.window;
+        vm.runInContext(script, c);
+        vm.runInContext('rows = [{ id: "n", name: "PC-1", group: "G", serial: "S1", uuid: "U-1", assetTag: "A1" }]; render();', c);
+        return { run: (s) => vm.runInContext(s, c), heads: () => [...els.out.innerHTML.matchAll(/<th [^>]*>([^<]*)/g)].map((m) => m[1].replace(/ [▲▼]/, '')), cells: () => els.out.innerHTML.split('<td').length - 1, els };
+    };
+    let p = open();
+    assert.deepStrictEqual(p.heads(), ['Računalo', 'OS', 'Grupa', 'Proizvođač', 'Model', 'Serijski broj', 'Serijski broj kućišta', 'Serijski broj ploče', 'Podaci od']);
+    assert.ok(p.els.out.innerHTML.includes('class="pcicon j1 gray"'), 'offline icon');
+    p.run('rows[0].online = true; rows[0].icon = 3; render();');
+    assert.ok(p.els.out.innerHTML.includes('class="pcicon j3"'), 'online icon');
+    p.run('rows = [{ id: "a", name: "A", os: "Ubuntu 24.04" }, { id: "b", name: "B", os: "Microsoft Windows 11 Pro" }, { id: "c", name: "C", os: "Debian" }]; sortBy("os");');
+    assert.deepStrictEqual([...p.els.out.innerHTML.matchAll(/<td class="os" title="([^"]*)">([^<]*)/g)].map((m) => m[2]), ['Debian', 'Ubuntu 24.04', 'Windows 11 Pro'], 'sorted as shown');
+    assert.ok(p.els.out.innerHTML.includes('title="Microsoft Windows 11 Pro"'));
+    p.run('rows = rows.slice(0, 1); setColumn("uuid", true); sortBy("group"); setColumn("group", false); setColumn("name", false);');
+    const want = ['Računalo', 'OS', 'Proizvođač', 'Model', 'Serijski broj', 'Serijski broj kućišta', 'Serijski broj ploče', 'UUID', 'Podaci od'];
+    assert.deepStrictEqual(p.heads(), want, 'the name always stays');
+    assert.strictEqual(p.cells(), want.length);
+    assert.strictEqual(p.run('sortKey'), 'name', 'not sorted by a hidden column');
+    p = open();
+    assert.deepStrictEqual(p.heads(), want, 'remembered');
+    p.run('resetColumns()');
+    assert.strictEqual(p.heads().length, 9);
+    for (const bad of ['{broken', 'null', '5']) { store.meshmasterSerialColumns = bad; assert.strictEqual(open().heads().length, 9, bad); }
 });

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.14.0
+- **Serijski brojevi računala** – tab je uređen kao u pluginu Mesh Master - Serial Numbers (0.4.2), a tekstovi su ostali na hrvatskom:
+  - Izgled kao MeshCentralova stranica My Users. Stranica prati odabranu temu, svijetli/tamni način i vlastiti CSS, u novom i u klasičnom sučelju.
+  - Alatna traka ostaje na mjestu, a pomiče se samo tablica, koja koristi cijelu visinu prozora. U novom sučelju su manja slova i zbijeniji redovi.
+  - Računala imaju ikone kao u popisu uređaja, a offline računala sivu ikonu. OS je u vlastitom stupcu, pa je svako računalo u jednom redu.
+  - Nova ikona **Stupci** za izbor stupaca, koji se pamti u pregledniku. Mogu se prikazati i *Asset tag* i *UUID*.
+  - Datum se prikazuje u formatu preglednika.
+  - Kod greške baze korisnik vidi općenitu poruku, a detalji su samo u logu servera. Podaci se iz baze čitaju najviše jednom u 10 sekundi.
+- Naslov panela Mesh Master u novom sučelju izgleda kao naslov stranice My Devices, na svim tabovima.
+- Tabovi *Pokretanje na više računala* i *Speedtest* nisu mijenjani.
+
 ## 0.13.0
 - Pokretanje na više računala: **spremljene skripte** na serveru.
   - Učitava se datoteka `.ps1`, `.bat`, `.cmd` ili `.sh` (najviše 1 MB). Naziv se preuzima iz imena datoteke i može se promijeniti; opis je neobavezan.

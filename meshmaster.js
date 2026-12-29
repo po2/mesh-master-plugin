@@ -372,6 +372,16 @@ module.exports.meshmaster = function (parent) {
             if (window.meshmasterH1 == null) window.meshmasterH1 = h1.firstChild.nodeValue;
             h1.firstChild.nodeValue = ours ? '' : window.meshmasterH1;
         }
+        // in the newer UI the title looks like the one of My Devices, which is not a heading: without what themes give to headings
+        var bar = document.getElementById('page_leftbar');
+        var titleStyle = function (on) {
+            if (!h1 || !bar || !bar.querySelector('nav')) return;
+            ['fs-4', 'fw-bold'].forEach(function (c) { if (on) h1.classList.add(c); else h1.classList.remove(c); });
+            h1.style.cssText = on ? 'margin:0;background:none;font-family:inherit;line-height:inherit;letter-spacing:inherit;text-transform:inherit;text-shadow:inherit' : '';
+        };
+        titleStyle(ours);
+        // again after the other plugins' page-change hooks (another one may take the style off a title that is not its own)
+        if (ours) setTimeout(function () { if (window.meshmasterPanel === true) titleStyle(true); }, 0);
         var back = document.getElementById('p43BackButton');
         if (back) back.style.display = ours ? 'none' : '';
         if (ours) {
