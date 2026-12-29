@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.0
+- **Tab Details** stranice računala: nova sekcija **Monitori** na kraju, u istom obliku kao MeshCentralove sekcije (novo i klasično sučelje).
+  - Prikazuje zadnje dohvaćene monitore (naziv, proizvođač, serijski broj, proizveden, veličina, priključak, rezolucija) i grafičke adaptere, uz datum podataka.
+  - Server pamti zadnji rezultat svakog računala kad god se monitori dohvate (tab Plugins, skupni posao ili *Osvježi* na tabu Details), u `meshcentral-data/meshmaster-monitors.json`. Podaci se vide i kad je računalo offline.
+  - Vide je korisnici s pravom *Device Details*. *Osvježi* imaju korisnici s pravom pokretanja naredbi, dok je računalo online.
+
 ## 0.14.1
 - Ispravak: dok je otvoren Mesh Master, u lijevom izborniku novog sučelja više nije označena i ikona *My Devices* (ili stranica s koje ste došli), nego samo ikona Mesh Mastera.
 

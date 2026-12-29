@@ -98,6 +98,11 @@ Tab **Speedtest** na stranici Mesh Master (samo site administratori): mjerenje b
 
 ## Pojedinačni uređaj
 
+**Tab Details** stranice računala ima na kraju sekciju **Monitori**, u istom obliku kao MeshCentralove sekcije, u novom i u klasičnom sučelju:
+- Prikazuje zadnje dohvaćene monitore tog računala (naziv, proizvođač, kod proizvoda, serijski broj, godina i tjedan proizvodnje, veličina, priključak, rezolucija) i grafičke adaptere, uz datum podataka.
+- Podaci se spremaju na serveru svaki put kad se monitori dohvate: na tabu Plugins, skupnim poslom ili linkom **Osvježi** na tabu Details. Čuvaju se u `meshcentral-data/meshmaster-monitors.json`, pa se vide i kad je računalo offline.
+- Sekciju vide korisnici s pravom **Device Details**. *Osvježi* / *Dohvati* imaju samo korisnici s pravom pokretanja naredbi, dok je računalo online.
+
 Uz to, **site administratori** imaju polje *Prilagođena skripta* za pokretanje proizvoljne PowerShell / cmd / sh / bash skripte i pregled stdout/stderr i izlaznog koda. U izborniku *Spremljena skripta* su spremljene skripte za OS tog računala (uz opis): **Pokreni spremljenu** je pokreće na tom računalu, a *učitaj u polje za izmjenu* je kopira u polje, gdje se može izmijeniti prije pokretanja (izmjena se ne sprema na server).
 
 ## Instalacija

@@ -29,7 +29,7 @@ module.exports.meshmaster = function (parent) {
 
     // Functions sent to the browser (they are serialized with toString(), so they
     // must not use anything from this file's scope).
-    obj.exports = ['onWebUIStartupEnd', 'openMain', 'restore', 'goPageEnd', 'onDeviceRefreshEnd', 'taskResult', 'buildUi', 'fitHeight', 'runTask', 'runCustom', 'scriptList', 'savedChanged', 'runSaved', 'loadSaved', 'render', 'renderMonitors', 'renderPrinters', 'scanPrinters', 'esc', 'copyJson', 'downloadCsv'];
+    obj.exports = ['onWebUIStartupEnd', 'openMain', 'restore', 'goPageEnd', 'onDeviceRefreshEnd', 'taskResult', 'buildUi', 'fitHeight', 'runTask', 'runCustom', 'detailsWatch', 'detailsSection', 'monitorsInfo', 'refreshDetailsMonitors', 'scriptList', 'savedChanged', 'runSaved', 'loadSaved', 'render', 'renderMonitors', 'renderPrinters', 'scanPrinters', 'esc', 'copyJson', 'downloadCsv'];
 
     function log(msg) { try { obj.meshServer.debug('plugins', 'meshmaster: ' + msg); } catch (ex) { } }
 
@@ -135,6 +135,12 @@ module.exports.meshmaster = function (parent) {
         if (obj.bulk == null) obj.bulk = require('./lib/bulk.js')(obj, tasks, getScripts());
         return obj.bulk;
     }
+    // Last monitors result of every computer, for the Details tab (lib/monitors.js)
+    function getMonitors() {
+        if (obj.monitors == null) obj.monitors = require('./lib/monitors.js')(obj);
+        return obj.monitors;
+    }
+    obj.getMonitors = getMonitors;
     // Saved scripts (lib/scripts.js)
     function getScripts() {
         if (obj.scripts == null) obj.scripts = require('./lib/scripts.js')(obj);
@@ -154,6 +160,9 @@ module.exports.meshmaster = function (parent) {
                 break;
             case 'scriptResult':
                 handleAgentResult(command, myparent);
+                break;
+            case 'monitorsGet':
+                getMonitors().handleGet(command, myparent, grandparent);
                 break;
             default:
                 log('unknown pluginaction ' + command.pluginaction);
@@ -272,7 +281,9 @@ module.exports.meshmaster = function (parent) {
         if ((agent == null) || (agent.dbNodeKey !== p.nodeid)) { log('result for ' + command.reqId + ' from wrong agent'); return; }
         clearTimeout(p.timer);
         delete obj.pending[command.reqId];
-        p.done(buildResult(p.taskId, command));
+        const result = buildResult(p.taskId, command);
+        if (p.taskId === 'monitors') getMonitors().store(p.nodeid, result);     // for the Details tab, however it was run
+        p.done(result);
     }
 
     obj.canRun = canRun;
@@ -404,6 +415,7 @@ module.exports.meshmaster = function (parent) {
     };
 
     obj.onDeviceRefreshEnd = function (nodeid) {
+        pluginHandler.meshmaster.detailsWatch(nodeid);
         pluginHandler.registerPluginTab({ tabTitle: 'Mesh Master', tabId: 'pluginMeshMaster' });
         if (window.meshmasterState == null) window.meshmasterState = { node: null, results: {} };
         if ((window.meshmasterState.node !== nodeid) || (document.getElementById('mmRoot') == null)) {
@@ -473,6 +485,104 @@ module.exports.meshmaster = function (parent) {
     obj.esc = function (s) {
         if (s == null) return '';
         return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    };
+
+    // ---- Details tab of the device: a "Monitori" section after MeshCentral's own (Operating System, BIOS...)
+    // MeshCentral has no hook for that tab: it fills #p17info2 again whenever the data changes, so the section is
+    // added each time the content is replaced. The data is the last monitors result the server keeps (lib/monitors.js).
+    obj.detailsWatch = function (nodeid) {
+        if (window.meshmasterDetails == null) window.meshmasterDetails = { node: null, info: {}, status: {} };
+        var det = window.meshmasterDetails;
+        if (det.node !== nodeid) {
+            det.node = nodeid;
+            meshserver.send({ action: 'plugin', plugin: 'meshmaster', pluginaction: 'monitorsGet', nodeid: nodeid });
+        }
+        var box = document.getElementById('p17info2');
+        if ((box == null) || (typeof MutationObserver == 'undefined')) return;
+        if (det.box !== box) {
+            det.box = box;
+            new MutationObserver(function () { pluginHandler.meshmaster.detailsSection(); }).observe(box, { childList: true });
+        }
+        pluginHandler.meshmaster.detailsSection();
+    };
+
+    // Adds (or redraws) the section at the end of the Details tab
+    obj.detailsSection = function () {
+        var det = window.meshmasterDetails, box = document.getElementById('p17info2');
+        if ((det == null) || (box == null)) return;
+        var info = det.info[det.node], old = document.getElementById('mmDetMon');
+        // nothing yet from the server, no right to see it, or MeshCentral has not filled the tab yet
+        if ((info == null) || info.hidden || (box.childNodes.length == 0) || ((typeof currentNode != 'undefined') && currentNode && (currentNode._id != det.node))) { if (old) old.remove(); return; }
+        var e = pluginHandler.meshmaster.esc, st = det.status[det.node] || null;
+        var item = function (t, v) {
+            if ((v == null) || (v === '')) return '';
+            if (typeof addDetailItem == 'function') return addDetailItem(e(t), v, {});
+            return '<div style="display:flex;justify-content:space-between;gap:12px"><span>' + e(t) + '</span><span style="text-align:right">' + v + '</span></div>';
+        };
+        var x = '', last = info.last, d = last && last.data;
+        if (d) {
+            var mons = d.monitors || [];
+            for (var i = 0; i < mons.length; i++) {
+                var m = mons[i];
+                var made = m.year ? (m.year + (m.week ? ' / tj. ' + m.week : '')) : '';
+                var size = m.diagonalInch ? (m.diagonalInch + '"' + (m.widthMm ? ' (' + Math.round(m.widthMm / 10) + ' × ' + Math.round(m.heightMm / 10) + ' cm)' : '')) : '';
+                x += '<tr><td><div class=style10 style=border-radius:5px;padding:8px>';
+                x += '<div style=margin-bottom:3px><b>' + e(m.name || ('Monitor ' + (i + 1))) + '</b>' + (m.active === false ? ' <span style="opacity:.7">(neaktivan)</span>' : '') + '</div>';
+                x += item('Proizvođač', e(m.manufacturer || m.manufacturerCode || ''));
+                x += item('Kod proizvoda', e(m.productCode));
+                x += item('Serijski broj', e(m.serial));
+                x += item('Proizveden', e(made));
+                x += item('Veličina', e(size));
+                x += item('Priključak', e(m.connection));
+                x += item('Rezolucija', e(m.resolution));
+                if (m.note) x += '<div style="opacity:.7">' + e(m.note) + '</div>';
+                x += '</div></td></tr>';
+            }
+            if (mons.length == 0) x += '<tr><td>Nije pronađen nijedan monitor.' + (d.warning ? ' <span style="opacity:.7">' + e(d.warning) + '</span>' : '') + '</td></tr>';
+            var ad = d.adapters || [];
+            if (ad.length) {
+                x += '<tr><td><div class=style10 style=border-radius:5px;padding:8px><div style=margin-bottom:3px><b>Grafički adapteri</b></div>';
+                for (var j = 0; j < ad.length; j++) x += item(ad[j].name || 'Adapter', e((ad[j].resolution || '') + (ad[j].refresh ? ' · ' + ad[j].refresh + ' Hz' : '')));
+                x += '</div></td></tr>';
+            }
+        } else {
+            x += '<tr><td style="opacity:.7">Podaci o monitorima još nisu dohvaćeni s ovog računala.</td></tr>';
+        }
+        // when, and Refresh (only with the right to run commands, and with the agent connected)
+        var foot = last ? 'Podaci od ' + e(new Date(last.time).toLocaleString()) : '';
+        if (info.canRun) {
+            if (st && (st.status == 'running')) foot += (foot ? ' · ' : '') + 'dohvaćam s računala...';
+            else if (info.online) foot += (foot ? ' · ' : '') + '<a href="#" onclick="pluginHandler.meshmaster.refreshDetailsMonitors(); return false" style="cursor:pointer">' + (last ? 'Osvježi' : 'Dohvati') + '</a>';
+            else foot += (foot ? ' · ' : '') + '<span style="opacity:.7">računalo je offline</span>';
+        }
+        if (st && (st.status == 'error')) foot += '<div style="color:#dc3545">Greška: ' + e(st.error) + '</div>';
+        if (foot) x += '<tr><td style="padding-top:4px;font-size:90%">' + foot + '</td></tr>';
+        // as MeshCentral's own sections: 64px picture, title, rows
+        var img = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5aa0e6"/><stop offset="1" stop-color="#1b4b9a"/></linearGradient></defs><rect x="4" y="8" width="56" height="36" rx="3" fill="#3a3f47"/><rect x="7" y="11" width="50" height="30" rx="1" fill="url(#g)"/><path d="M26 44h12l2 8H24z" fill="#8a9099"/><rect x="18" y="52" width="28" height="4" rx="2" fill="#6b717a"/></svg>');
+        var h = '<table style=width:100%><tr><td style=width:64px;vertical-align:top><img src="' + img + '" border=0 width=64 alt="" /></td>'
+            + '<td><div class=DevSt style=margin-bottom:3px;margin-left:16px><b>Monitori</b> <span style="font-weight:normal;opacity:.6;font-size:85%">Mesh Master</span></div>'
+            + '<div style=margin-bottom:10px;margin-left:16px><table style=width:100%>' + x + '</table></div></td></tr></table>';
+        if (old) { if (old.getAttribute('data-html') !== h) { old.innerHTML = h; old.setAttribute('data-html', h); } if (old !== box.lastChild) box.appendChild(old); return; }
+        var div = document.createElement('div');
+        div.id = 'mmDetMon';
+        div.innerHTML = h;
+        div.setAttribute('data-html', h);
+        box.appendChild(div);
+    };
+
+    // Called by the web UI for { method: 'monitorsInfo' }: the server's last result for the Details tab
+    obj.monitorsInfo = function (server, msg) {
+        if (window.meshmasterDetails == null) window.meshmasterDetails = { node: null, info: {}, status: {} };
+        window.meshmasterDetails.info[msg.nodeid] = msg;
+        if (msg.nodeid == window.meshmasterDetails.node) pluginHandler.meshmaster.detailsSection();
+    };
+
+    obj.refreshDetailsMonitors = function () {
+        var det = window.meshmasterDetails;
+        if ((det == null) || (det.node == null)) return;
+        det.status[det.node] = { status: 'running' };
+        pluginHandler.meshmaster.detailsSection();
+        meshserver.send({ action: 'plugin', plugin: 'meshmaster', pluginaction: 'runTask', taskId: 'monitors', nodeid: det.node, options: {} });
     };
 
     obj.runTask = function (taskId, options) {
@@ -546,6 +656,14 @@ module.exports.meshmaster = function (parent) {
         msg.time = new Date();
         all[msg.nodeid][msg.taskId] = msg;
         if (msg.nodeid == window.meshmasterState.node) pluginHandler.meshmaster.render(msg);
+        // the Details tab's section too, however the monitors were fetched
+        if (msg.taskId == 'monitors') {
+            if (window.meshmasterDetails == null) window.meshmasterDetails = { node: null, info: {}, status: {} };
+            var det = window.meshmasterDetails;
+            det.status[msg.nodeid] = (msg.status == 'done') ? null : { status: msg.status, error: msg.error };
+            if ((msg.status == 'done') && msg.data && det.info[msg.nodeid]) det.info[msg.nodeid].last = { time: Date.now(), platform: msg.platform, data: msg.data };
+            if (msg.nodeid == det.node) pluginHandler.meshmaster.detailsSection();
+        }
     };
 
     obj.render = function (msg) {
