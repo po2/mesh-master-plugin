@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.13.0
+- Pokretanje na više računala: **spremljene skripte** na serveru.
+  - Učitava se datoteka `.ps1`, `.bat`, `.cmd` ili `.sh` (najviše 1 MB). Naziv se preuzima iz imena datoteke i može se promijeniti; opis je neobavezan.
+  - Skripta s istim nazivom zamjenjuje staru uz potvrdu. Upisana prilagođena skripta može se spremiti linkom „spremi kao skriptu na server“.
+  - U popisu su *Pokreni…*, *Pregledaj*, *Preuzmi*, *Uredi* (naziv i opis) i *Obriši*.
+  - Novi zadatak „Spremljena skripta“. Posao pamti kopiju skripte iz trenutka pokretanja.
+- **Odabir računala kao na Speedtestu**: grupa, pretraga po imenu, kvačice s oznakom online/offline, *označi sve* / *ništa* i broj odabranih, za sve zadatke umjesto izbora jedne grupe. Za spremljenu skriptu prikazuju se samo računala s odgovarajućim OS-om. U popisu poslova piše npr. „Ured · 5 računala“ ili „3 grupe · 12 računala“.
+- Pojedino računalo → Plugins → Mesh Master: u *Prilagođenoj skripti* novi izbornik spremljenih skripti za OS tog računala, s gumbom „Pokreni spremljenu“ i linkom „učitaj u polje za izmjenu“.
+
 ## 0.12.1
 - Ispravak: traceroute rezultati nisu se preuzimali s računala na server, pa su graf i CSV „traceroute“ bili prazni. Na računalu su se ispravno spremali. Nakon nadogradnje „Osvježi“ preuzme i sve dosadašnje.
 

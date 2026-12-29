@@ -29,7 +29,7 @@ module.exports.meshmaster = function (parent) {
 
     // Functions sent to the browser (they are serialized with toString(), so they
     // must not use anything from this file's scope).
-    obj.exports = ['onWebUIStartupEnd', 'openMain', 'restore', 'goPageEnd', 'onDeviceRefreshEnd', 'taskResult', 'buildUi', 'fitHeight', 'runTask', 'runCustom', 'render', 'renderMonitors', 'renderPrinters', 'scanPrinters', 'esc', 'copyJson', 'downloadCsv'];
+    obj.exports = ['onWebUIStartupEnd', 'openMain', 'restore', 'goPageEnd', 'onDeviceRefreshEnd', 'taskResult', 'buildUi', 'fitHeight', 'runTask', 'runCustom', 'scriptList', 'savedChanged', 'runSaved', 'loadSaved', 'render', 'renderMonitors', 'renderPrinters', 'scanPrinters', 'esc', 'copyJson', 'downloadCsv'];
 
     function log(msg) { try { obj.meshServer.debug('plugins', 'meshmaster: ' + msg); } catch (ex) { } }
 
@@ -66,7 +66,7 @@ module.exports.meshmaster = function (parent) {
     function buildResult(taskId, command) {
         const r = { platform: command.platform, exitCode: command.exitCode, durationMs: command.durationMs, stdout: command.stdout || '', stderr: command.stderr || '' };
         if (command.error) { r.status = 'error'; r.error = String(command.error); }
-        else if (taskId === '_custom') { r.status = 'done'; }
+        else if (taskId === '_custom' || taskId === '_saved') { r.status = 'done'; }
         else {
             try { r.data = tasks[taskId].parse(command.platform, r.stdout); r.status = 'done'; delete r.stdout; }
             catch (ex) { r.status = 'error'; r.error = 'Ne mogu obraditi izlaz skripte: ' + ex.message; }
@@ -132,15 +132,25 @@ module.exports.meshmaster = function (parent) {
 
     // server_startup can run more than once (plugin re-init), so create the bulk manager lazily, once.
     function getBulk() {
-        if (obj.bulk == null) obj.bulk = require('./lib/bulk.js')(obj, tasks);
+        if (obj.bulk == null) obj.bulk = require('./lib/bulk.js')(obj, tasks, getScripts());
         return obj.bulk;
+    }
+    // Saved scripts (lib/scripts.js)
+    function getScripts() {
+        if (obj.scripts == null) obj.scripts = require('./lib/scripts.js')(obj);
+        return obj.scripts;
     }
 
     obj.serveraction = function (command, myparent, grandparent) {
         switch (command.pluginaction) {
             case 'runTask':
             case 'runCustom':
+            case 'runSaved':
                 handleUserRequest(command, myparent, grandparent);
+                break;
+            case 'scriptList':
+            case 'scriptGet':
+                handleScriptRequest(command, myparent, grandparent);
                 break;
             case 'scriptResult':
                 handleAgentResult(command, myparent);
@@ -162,6 +172,7 @@ module.exports.meshmaster = function (parent) {
     }
     obj.hook_setupHttpHandlers = function (webserver) {
         try { getSpeedtest().setupHttp(webserver); } catch (ex) { console.log('meshmaster: speedtest HTTP setup failed: ' + ex); }
+        try { getScripts().setupHttp(webserver); } catch (ex) { console.log('meshmaster: scripts HTTP setup failed: ' + ex); }
     };
 
     // Admin page (My Server -> Plugins -> Mesh Master): bulk runs + CSV.
@@ -174,10 +185,12 @@ module.exports.meshmaster = function (parent) {
     obj.handleAdminReq = function (req, res, user) {
         if ((req.query.page === 'serials') || (req.query.api === 'serials')) { getSerials().handleGet(req, res, user); return; }
         if ((req.query.page === 'speedtest') || (/^st/.test(req.query.api || ''))) { getSpeedtest().handleGet(req, res, user); return; }
+        if (getScripts().handleGet(req, res, user)) return;
         getBulk().handleGet(req, res, user);
     };
     obj.handleAdminPostReq = function (req, res, user) {
         if (getSpeedtest().handlePost(req, res, user)) return;
+        if (getScripts().handlePost(req, res, user)) return;
         getBulk().handlePost(req, res, user);
     };
 
@@ -186,12 +199,12 @@ module.exports.meshmaster = function (parent) {
         if ((user == null) || (user.ws == null) || (user.user == null)) return;
         const ws = user.ws;
         const nodeid = command.nodeid;
-        const taskId = (command.pluginaction === 'runTask') ? command.taskId : '_custom';
+        const taskId = (command.pluginaction === 'runTask') ? command.taskId : '_custom';   // a saved script shows its result where a custom one does
         const reply = (m) => { m.nodeid = nodeid; m.taskId = taskId; sendToBrowser(ws, m); };
 
         if ((typeof nodeid !== 'string') || (nodeid.length > 256)) return reply({ status: 'error', error: 'Neispravan uređaj.' });
 
-        let payload = null, timeout = 60;
+        let payload = null, timeout = 60, saved = null;
         if (command.pluginaction === 'runTask') {
             const task = tasks[taskId];
             if (task == null) return reply({ status: 'error', error: 'Nepoznat zadatak: ' + taskId });
@@ -199,6 +212,13 @@ module.exports.meshmaster = function (parent) {
             if (tp.error) return reply({ status: 'error', error: tp.error });
             payload = tp.payload;
             timeout = tp.timeout;
+        } else if (command.pluginaction === 'runSaved') {
+            if (user.user.siteadmin !== SITERIGHT_ADMIN) return reply({ status: 'error', error: 'Spremljene skripte smiju pokretati samo administratori servera.' });
+            const sp = getScripts().payload(String(command.scriptId || ''));
+            if (sp.error) return reply({ status: 'error', error: sp.error });
+            saved = sp.meta;
+            payload = sp.payload;
+            timeout = Math.min(Math.max(parseInt(command.timeout, 10) || 60, 5), 3600);
         } else {
             // Arbitrary scripts: site administrators only.
             if (user.user.siteadmin !== SITERIGHT_ADMIN) return reply({ status: 'error', error: 'Prilagođene skripte smiju pokretati samo administratori servera.' });
@@ -214,11 +234,34 @@ module.exports.meshmaster = function (parent) {
             if ((node == null) || !visible) return reply({ status: 'error', error: 'Uređaj nije pronađen.' });
             if (!canRun(rights)) return reply({ status: 'error', error: 'Nemate pravo pokretanja naredbi na ovom uređaju.' });
 
+            if (saved) {
+                const os = getScripts().nodeOs(node);
+                if (os && os !== saved.os) return reply({ status: 'error', error: 'Skripta „' + saved.name + '“ je za ' + (saved.os === 'win' ? 'Windows' : 'Linux / macOS') + '.' });
+            }
             const err = obj.dispatch(nodeid, taskId, payload, timeout, function (result) { reply(result); });
             if (err) return reply({ status: 'error', error: err });
-            if (taskId === '_custom') audit(user.user, node, 'prilagođena skripta (' + command.shell + ')');
+            if (saved) audit(user.user, node, 'spremljena skripta "' + saved.name + '"');
+            else if (taskId === '_custom') audit(user.user, node, 'prilagođena skripta (' + command.shell + ')');
             log('run ' + taskId + ' on ' + nodeid + ' by ' + user.user._id);
             reply({ status: 'running' });
+        });
+    }
+
+    // Device page: the saved scripts for this device's operating system, and one script's text (site administrators only)
+    function handleScriptRequest(command, user, webserver) {
+        if ((user == null) || (user.ws == null) || (user.user == null)) return;
+        const send = (m) => { m.action = 'plugin'; m.plugin = 'meshmaster'; m.method = 'scriptList'; m.nodeid = command.nodeid; m.request = command.pluginaction; try { user.ws.send(JSON.stringify(m)); } catch (ex) { } };
+        if (user.user.siteadmin !== SITERIGHT_ADMIN) return send({ error: 'Samo administratori servera.' });
+        if (command.pluginaction === 'scriptGet') {
+            const s = getScripts().get(String(command.scriptId || ''));
+            const text = s ? getScripts().text(s.id) : null;
+            if (text == null) return send({ error: 'Skripta nije pronađena.' });
+            return send({ script: { id: s.id, name: s.name, shell: s.shell, text: text } });
+        }
+        if ((typeof command.nodeid !== 'string') || (command.nodeid.length > 256)) return send({ error: 'Neispravan uređaj.' });
+        webserver.GetNodeWithRights(user.domain, user.user, command.nodeid, function (node, rights, visible) {
+            const os = (node && visible) ? getScripts().nodeOs(node) : null;
+            send({ os: os, scripts: getScripts().list(os).map((s) => ({ id: s.id, name: s.name, desc: s.desc, shell: s.shell, shellLabel: s.shellLabel, size: s.size, updated: s.updated })) });
         });
     }
 
@@ -379,11 +422,17 @@ module.exports.meshmaster = function (parent) {
             h += '<select id="mmShell"><option value="powershell">PowerShell (Windows)</option><option value="cmd">cmd (Windows)</option><option value="sh">sh (Linux/macOS)</option><option value="bash">bash (Linux/macOS)</option></select>';
             h += ' Timeout (s): <input id="mmTimeout" type="number" value="60" min="5" max="3600" style="width:60px" />';
             h += ' <input type="button" value="Pokreni" onclick="pluginHandler.meshmaster.runCustom()" /> <span id="mmStatus__custom" class="mmMuted"></span>';
+            h += '<div style="margin-top:6px">Spremljena skripta: <select id="mmSaved" onchange="pluginHandler.meshmaster.savedChanged()"><option value="">učitavam...</option></select>'
+                + ' <input type="button" value="Pokreni spremljenu" onclick="pluginHandler.meshmaster.runSaved()" />'
+                + ' <a style="cursor:pointer;text-decoration:underline" onclick="pluginHandler.meshmaster.loadSaved()">učitaj u polje za izmjenu</a>'
+                + '<div id="mmSavedDesc" class="mmMuted" style="white-space:pre-wrap"></div></div>';
             h += '<textarea id="mmScript" spellcheck="false" style="width:100%;height:120px;font-family:monospace;margin-top:6px" placeholder="Get-ComputerInfo | Select-Object CsName, OsName"></textarea>';
             h += '<div id="mmOut__custom"></div></div>';
         }
         h += '</div>';
         document.getElementById('pluginMeshMaster').innerHTML = h;
+        // saved scripts for this device's operating system (lib/scripts.js), from the server
+        if (isAdmin) meshserver.send({ action: 'plugin', plugin: 'meshmaster', pluginaction: 'scriptList', nodeid: window.meshmasterState.node });
         var res = window.meshmasterState.results[window.meshmasterState.node] || {};
         for (var k in res) { pluginHandler.meshmaster.render(res[k]); }
         // MeshCentral's page column (#column_l) has overflow:hidden, so the tab gets its own scroll area.
@@ -430,6 +479,52 @@ module.exports.meshmaster = function (parent) {
         if (script.trim() == '') return;
         document.getElementById('mmStatus__custom').innerHTML = 'Šaljem zahtjev...';
         meshserver.send({ action: 'plugin', plugin: 'meshmaster', pluginaction: 'runCustom', nodeid: window.meshmasterState.node, shell: document.getElementById('mmShell').value, script: script, timeout: parseInt(document.getElementById('mmTimeout').value) });
+    };
+
+    // Called by the web UI for { method: 'scriptList' }: the list of saved scripts, or the text of one ("učitaj u polje")
+    obj.scriptList = function (server, msg) {
+        var mm = pluginHandler.meshmaster, e = mm.esc, st = window.meshmasterState;
+        if (st == null) return;
+        if (msg.request == 'scriptGet') {
+            var t = document.getElementById('mmScript');
+            if (msg.error || !msg.script) { document.getElementById('mmSavedDesc').innerHTML = '<span class="mmErr">' + e(msg.error || 'Greška') + '</span>'; return; }
+            if (t == null) return;
+            if (msg.script.text.length > 65535) { document.getElementById('mmSavedDesc').innerHTML = '<span class="mmErr">Skripta je prevelika za izmjenu u polju (više od 64 KB) – pokrenite je gumbom „Pokreni spremljenu“.</span>'; return; }
+            t.value = msg.script.text;
+            document.getElementById('mmShell').value = msg.script.shell;
+            document.getElementById('mmSavedDesc').innerHTML = 'Učitano u polje: ' + e(msg.script.name) + ' – izmjene se ne spremaju na server; pokreće se gumbom „Pokreni“ gore.';
+            return;
+        }
+        if (msg.nodeid != st.node) return;
+        var sel = document.getElementById('mmSaved');
+        if (sel == null) return;
+        st.scripts = msg.scripts || [];
+        if (msg.error) { sel.innerHTML = '<option value="">' + e(msg.error) + '</option>'; return; }
+        var h = '<option value="">' + (st.scripts.length ? '– odaberite –' : (msg.os ? 'nema spremljenih skripti za ' + (msg.os == 'win' ? 'Windows' : 'Linux / macOS') : 'nema spremljenih skripti')) + '</option>';
+        for (var i = 0; i < st.scripts.length; i++) h += '<option value="' + e(st.scripts[i].id) + '">' + e(st.scripts[i].name) + ' (' + e(st.scripts[i].shellLabel) + ')</option>';
+        sel.innerHTML = h;
+        mm.savedChanged();
+    };
+
+    obj.savedChanged = function () {
+        var st = window.meshmasterState, sel = document.getElementById('mmSaved'), d = document.getElementById('mmSavedDesc');
+        if (sel == null || d == null) return;
+        var s = null;
+        for (var i = 0; i < (st.scripts || []).length; i++) if (st.scripts[i].id == sel.value) s = st.scripts[i];
+        d.innerHTML = s ? pluginHandler.meshmaster.esc((s.desc ? s.desc + '\n' : '') + s.shellLabel + ' · ' + (s.size < 1024 ? s.size + ' B' : Math.round(s.size / 1024) + ' KB') + ' · spremljeno ' + new Date(s.updated).toLocaleString()) : '';
+    };
+
+    obj.runSaved = function () {
+        var sel = document.getElementById('mmSaved');
+        if (sel == null || !sel.value) { document.getElementById('mmSavedDesc').innerHTML = '<span class="mmErr">Odaberite spremljenu skriptu.</span>'; return; }
+        document.getElementById('mmStatus__custom').innerHTML = 'Šaljem zahtjev...';
+        meshserver.send({ action: 'plugin', plugin: 'meshmaster', pluginaction: 'runSaved', nodeid: window.meshmasterState.node, scriptId: sel.value, timeout: parseInt(document.getElementById('mmTimeout').value) });
+    };
+
+    obj.loadSaved = function () {
+        var sel = document.getElementById('mmSaved');
+        if (sel == null || !sel.value) { document.getElementById('mmSavedDesc').innerHTML = '<span class="mmErr">Odaberite spremljenu skriptu.</span>'; return; }
+        meshserver.send({ action: 'plugin', plugin: 'meshmaster', pluginaction: 'scriptGet', nodeid: window.meshmasterState.node, scriptId: sel.value });
     };
 
     // Called by the web UI for { action: 'plugin', plugin: 'meshmaster', method: 'taskResult' }

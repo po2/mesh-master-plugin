@@ -16,12 +16,20 @@ Plugin za [MeshCentral](https://github.com/Ylianst/MeshCentral) koji preko MeshA
 
 **Ikona Mesh Master na dnu bočnog izbornika** (ili My Server → Plugins → „Mesh Master“), tab *Pokretanje na više računala* (samo site administratori):
 
-- odaberite zadatak (*Monitori*, *Pisači u mreži (SNMP)* ili *Prilagođena skripta* – posebno polje za Windows i za Linux/macOS) i grupu uređaja (ili *Sve grupe*) pa **Pokreni**;
+- odaberite zadatak (*Monitori*, *Pisači u mreži (SNMP)*, *Prilagođena skripta* – posebno polje za Windows i za Linux/macOS – ili *Spremljena skripta*) i označite računala pa **Pokreni**;
+- **računala** se biraju kao na tabu Speedtest: grupa, pretraga po imenu (velika i mala slova i č, ć, š, ž, đ nisu bitni), kvačice s oznakom online/offline te *označi sve* / *ništa* (samo prikazana). Za spremljenu skriptu prikazuju se samo računala s OS-om za koji je skripta;
 - napredak po uređaju (Čeka / Izvršava se / Gotovo / Greška / Offline) osvježava se sam;
 - uz *Offline računala obradi kad se spoje* posao ostaje otvoren i izvrši se na svakom offline računalu čim se njegov agent spoji (dok ga ne zaustavite);
 - **CSV** – za monitore jedan red po monitoru (uređaj, grupa, OS, naziv, proizvođač, serijski broj, godina, dijagonala, priključak...), za skripte jedan red po uređaju (izlaz, greške, izlazni kod). Format je za Excel: `;` kao separator, decimalni zarez, UTF-8;
 - *Ponovi neuspjele* ponovno šalje posao uređajima s greškom ili offline;
 - rezultati zadnjih 30 poslova čuvaju se u `meshcentral-data/meshmaster-jobs.json` i ostaju nakon restarta servera.
+
+**Spremljene skripte** (ista stranica, samo site administratori):
+- **Učitavanje:** datoteka `.ps1` (PowerShell), `.bat` / `.cmd` (cmd) ili `.sh` (sh; bash ako prvi red sadrži `bash`), najviše 1 MB. Naziv se popuni iz imena datoteke i može se promijeniti; opis je neobavezan. Skripta upisana u polje *Prilagođena skripta* može se spremiti linkom *spremi kao skriptu na server*.
+- **Isti naziv:** skripta s istim nazivom (bez obzira na velika i mala slova) zamjenjuje staru uz potvrdu. Nova verzija bez opisa zadržava stari opis.
+- **Popis:** naziv, opis, OS i shell, veličina, tko i kada ju je spremio. Akcije: *Pokreni…* (odabere je u obrascu gore), *Pregledaj*, *Preuzmi*, *Uredi* (naziv i opis), *Obriši*.
+- **Kopija u poslu:** posao pamti skriptu kakva je bila pri pokretanju, pa kasnija izmjena ili brisanje ne mijenja posao koji još čeka offline računala.
+- Skripte su u `meshcentral-data/meshmaster-scripts/` (`index.json` i jedna `.txt` datoteka po skripti). Svako pokretanje upisuje se u događaje uređaja.
 
 ![Skupno](docs/skupno.png)
 
@@ -87,7 +95,7 @@ Tab **Speedtest** na stranici Mesh Master (samo site administratori): mjerenje b
 
 ## Pojedinačni uređaj
 
-Uz to, **site administratori** imaju polje *Prilagođena skripta* za pokretanje proizvoljne PowerShell / cmd / sh / bash skripte i pregled stdout/stderr i izlaznog koda.
+Uz to, **site administratori** imaju polje *Prilagođena skripta* za pokretanje proizvoljne PowerShell / cmd / sh / bash skripte i pregled stdout/stderr i izlaznog koda. U izborniku *Spremljena skripta* su spremljene skripte za OS tog računala (uz opis): **Pokreni spremljenu** je pokreće na tom računalu, a *učitaj u polje za izmjenu* je kopira u polje, gdje se može izmijeniti prije pokretanja (izmjena se ne sprema na server).
 
 ## Instalacija
 

@@ -29,6 +29,15 @@
     .tabs a { padding: 7px 16px; margin-right: 3px; background: #e6e9ee; color: #036; text-decoration: none; border: 1px solid #c5cbd4; border-bottom: none; border-radius: 5px 5px 0 0; font-weight: bold; }
     .tabs a.on { background: #036; color: #fff; border-color: #036; cursor: default; }
     .tabs a:not(.on):hover { background: #d5dbe4; }
+    #pcs { max-height: 190px; overflow: auto; border: 1px solid #ccc; padding: 4px 6px; margin: 4px 0; columns: 3 240px; }
+    #pcs label { display: block; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .on { color: #090; }
+    .off { color: #aaa; }
+    .warn { color: #a60; }
+    #scripts td.desc { white-space: pre-wrap; }
+    #scripts pre { max-height: 400px; }
+    #scripts tr.sel td { background: #fff8d0; }
+    .small { font-size: 11px; }
 </style>
 </head>
 <body>
@@ -37,7 +46,12 @@
 <div class="sec">
     <div class="row">
         <label>Zadatak: <select id="task" onchange="taskChanged()"></select></label>
-        <label>Grupa uređaja: <select id="mesh"><option value="*">Sve grupe</option></select></label>
+    </div>
+    <div id="savedBox" style="display:none">
+        <div class="row"><label>Skripta: <select id="savedSel" onchange="savedChanged()"></select></label>
+            <label>Timeout (s): <input id="savedTimeout" type="number" value="120" min="5" max="3600" style="width:70px" /></label>
+            <span class="muted">skripte se učitavaju u sekciji „Spremljene skripte“ ispod</span></div>
+        <div class="row muted" id="savedDesc" style="white-space:pre-wrap"></div>
     </div>
     <div id="printersBox" style="display:none">
         <div class="row"><label>SNMP community: <input id="community" type="text" value="public" size="14" /></label>
@@ -49,11 +63,17 @@
             <label>Timeout (s): <input id="timeout" type="number" value="120" min="5" max="3600" style="width:70px" /></label></div>
         <div class="grid">
             <div>Windows: <select id="winShell"><option value="powershell">PowerShell</option><option value="cmd">cmd</option></select>
-                <textarea id="winScript" spellcheck="false" placeholder="Ostavite prazno ako se ne pokreće na Windowsima"></textarea></div>
+                <textarea id="winScript" spellcheck="false" placeholder="Ostavite prazno ako se ne pokreće na Windowsima"></textarea>
+                <a class="small" onclick="saveTyped('win')">spremi kao skriptu na server</a></div>
             <div>Linux / macOS: <select id="unixShell"><option value="sh">sh</option><option value="bash">bash</option></select>
-                <textarea id="unixScript" spellcheck="false" placeholder="Ostavite prazno ako se ne pokreće na Linuxu/macOS-u"></textarea></div>
+                <textarea id="unixScript" spellcheck="false" placeholder="Ostavite prazno ako se ne pokreće na Linuxu/macOS-u"></textarea>
+                <a class="small" onclick="saveTyped('unix')">spremi kao skriptu na server</a></div>
         </div>
     </div>
+    <div class="row"><b>Računala</b> &nbsp; Grupa: <select id="grp" onchange="renderPcs()"><option value="*">Sve grupe</option></select>
+        &nbsp; Traži: <input id="pcSearch" type="search" placeholder="ime računala" style="width:160px" oninput="renderPcs()" />
+        &nbsp; <a onclick="checkAll(true)">označi sve</a> · <a onclick="checkAll(false)">ništa</a> &nbsp; <span id="pcCount" class="muted"></span> <span id="osNote" class="warn"></span></div>
+    <div id="pcs" class="muted">Učitavam...</div>
     <div class="row">
         <label><input id="runOffline" type="checkbox" checked /> Offline računala obradi kad se spoje</label>
         <input type="button" value="Pokreni" onclick="startJob()" /> <span id="startMsg"></span>
@@ -61,8 +81,18 @@
 </div>
 
 <div class="sec">
+    <b>Spremljene skripte</b> <span class="muted">(na serveru; pokreću se ovdje na više računala ili kod pojedinog računala: Plugins → Mesh Master)</span>
+    <div class="row"><input id="upFile" type="file" accept=".ps1,.bat,.cmd,.sh" onchange="upFileChanged()" />
+        <label>Naziv: <input id="upName" type="text" size="30" placeholder="iz imena datoteke" /></label>
+        <label>Opis: <input id="upDesc" type="text" size="50" placeholder="neobavezno" /></label>
+        <input type="button" value="Učitaj na server" onclick="uploadScript()" /> <span id="upMsg"></span></div>
+    <div class="row muted small">.ps1 = PowerShell, .bat / .cmd = cmd (Windows); .sh = sh, ili bash ako prvi red sadrži „bash“ (Linux / macOS). Najviše 1 MB. Skripta s istim nazivom zamjenjuje staru (uz potvrdu).</div>
+    <table id="scripts"></table>
+</div>
+
+<div class="sec">
     <b>Poslovi</b> <span class="muted">(rezultati se čuvaju na serveru, zadnjih 30 poslova)</span>
-    <table id="jobs"><tr><th>Pokrenut</th><th>Zadatak</th><th>Grupa</th><th>Napredak</th><th>Stanje</th><th>Akcije</th></tr></table>
+    <table id="jobs"><tr><th>Pokrenut</th><th>Zadatak</th><th>Računala</th><th>Napredak</th><th>Stanje</th><th>Akcije</th></tr></table>
 </div>
 
 <div class="sec" id="jobBox" style="display:none">
@@ -80,6 +110,8 @@ try { window.sessionStorage.setItem('meshmasterTab', 'bulk'); } catch (ex) { }
 var BASE = 'pluginadmin.ashx?pin=meshmaster';
 var currentJob = null, currentJobData = null, pollTimer = null;
 var LABEL = { waiting: 'Čeka', running: 'Izvršava se', done: 'Gotovo', error: 'Greška', offline: 'Offline' };
+var pcs = [], checked = {}, scripts = [], openScript = null, editScript = null, scriptText = {};
+var OS_LABEL = { win: 'Windows', unix: 'Linux / macOS' };
 
 function esc(s) { if (s == null) return ''; return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
 function fmt(t) { return t ? new Date(t).toLocaleString('hr-HR') : ''; }
@@ -92,30 +124,192 @@ function post(params) {
 function taskChanged() {
     var t = document.getElementById('task').value;
     document.getElementById('customBox').style.display = (t == '_custom') ? '' : 'none';
+    document.getElementById('savedBox').style.display = (t == '_saved') ? '' : 'none';
     document.getElementById('printersBox').style.display = (t == 'printers') ? '' : 'none';
+    savedChanged();
 }
 
 function init() {
     get('groups').then(function (d) {
         var t = document.getElementById('task'), h = '';
         for (var i = 0; i < d.tasks.length; i++) h += '<option value="' + esc(d.tasks[i].id) + '">' + esc(d.tasks[i].title) + '</option>';
-        t.innerHTML = h + '<option value="_custom">Prilagođena skripta</option>';
-        var m = document.getElementById('mesh');
-        for (var j = 0; j < d.groups.length; j++) m.innerHTML += '<option value="' + esc(d.groups[j].id) + '">' + esc(d.groups[j].name) + '</option>';
+        t.innerHTML = h + '<option value="_custom">Prilagođena skripta</option><option value="_saved">Spremljena skripta</option>';
     });
+    loadPcs();
+    loadScripts();
     refreshJobs();
 }
 
+// ------------------------------------------------------------------ devices (as on the Speedtest tab)
+
+function loadPcs() {
+    get('nodes').then(function (d) {
+        pcs = d.nodes || [];
+        var g = {}, h = '<option value="*">Sve grupe</option>';
+        pcs.forEach(function (p) { if (!g[p.meshid]) { g[p.meshid] = 1; h += '<option value="' + esc(p.meshid) + '">' + esc(p.mesh) + '</option>'; } });
+        var sel = document.getElementById('grp'), was = sel.value;
+        sel.innerHTML = h;
+        if (g[was]) sel.value = was;
+        renderPcs();
+    });
+}
+function fold(x) { return String(x || '').toLowerCase().replace(/[čć]/g, 'c').replace(/š/g, 's').replace(/ž/g, 'z').replace(/đ/g, 'd'); }
+function matches(name, q) { q = fold(q).trim(); return !q || fold(name).indexOf(q) >= 0; }
+// the operating system the chosen saved script is for (only those computers are shown)
+function scriptOs() {
+    if (document.getElementById('task').value != '_saved') return null;
+    var s = currentScript();
+    return s ? s.os : null;
+}
+function osPcs() { var os = scriptOs(); return pcs.filter(function (p) { return !os || !p.platform || p.platform == os; }); }
+function shownPcs() {
+    var g = document.getElementById('grp').value, q = document.getElementById('pcSearch').value;
+    return osPcs().filter(function (p) { return (g == '*' || p.meshid == g) && matches(p.name, q); });
+}
+function selectedPcs() { return osPcs().filter(function (p) { return checked[p.id]; }); }
+function renderPcs() {
+    var list = shownPcs(), h = '', os = scriptOs();
+    list.forEach(function (p) {
+        h += '<label title="' + esc(p.mesh + (p.os ? ' · ' + p.os : '')) + '"><input type="checkbox" data-id="' + esc(p.id) + '" ' + (checked[p.id] ? 'checked ' : '') + 'onchange="pickPc(this)" /> <span class="' + (p.online ? 'on' : 'off') + '">●</span> ' + esc(p.name) + '</label>';
+    });
+    var el = document.getElementById('pcs');
+    el.className = list.length ? '' : 'muted';
+    el.innerHTML = h || (pcs.length ? 'Nijedno računalo ne odgovara odabiru.' : 'Nema računala na kojima smijete pokretati naredbe.');
+    var hidden = pcs.length - osPcs().length;
+    document.getElementById('osNote').textContent = (os && hidden) ? 'Prikazana su samo ' + OS_LABEL[os] + ' računala (skripta je za ' + OS_LABEL[os] + ').' : '';
+    countPcs();
+}
+function countPcs() {
+    var all = osPcs().length, shown = shownPcs().length;
+    document.getElementById('pcCount').textContent = 'odabrano: ' + selectedPcs().length + (shown < all ? ' · prikazano ' + shown + ' od ' + all : '');
+}
+function pickPc(el) { checked[el.getAttribute('data-id')] = el.checked; countPcs(); }
+function checkAll(v) { shownPcs().forEach(function (p) { checked[p.id] = v; }); renderPcs(); }
+
+// ------------------------------------------------------------------ saved scripts
+
+function currentScript() { var id = document.getElementById('savedSel').value; return scripts.find(function (s) { return s.id == id; }) || null; }
+function pcsN(n) { return n + (n % 10 == 1 && n % 100 != 11 ? ' računalo' : ' računala'); }
+function size(b) { return b < 1024 ? b + ' B' : (b < 1048576 ? Math.round(b / 1024) + ' KB' : (b / 1048576).toFixed(1) + ' MB'); }
+function loadScripts(selectId) {
+    return get('scripts').then(function (d) {
+        scripts = d.scripts || [];
+        var sel = document.getElementById('savedSel'), was = selectId || sel.value;
+        sel.innerHTML = scripts.length ? scripts.map(function (s) { return '<option value="' + esc(s.id) + '">' + esc(s.name) + ' (' + esc(s.shellLabel) + ')</option>'; }).join('') : '<option value="">nema spremljenih skripti</option>';
+        if (scripts.some(function (s) { return s.id == was; })) sel.value = was;
+        savedChanged();
+        renderScripts();
+    });
+}
+function savedChanged() {
+    var s = currentScript();
+    document.getElementById('savedDesc').textContent = s ? (s.desc ? s.desc + '\n' : '') + OS_LABEL[s.os] + ', ' + s.shellLabel + ' · ' + size(s.size) + ' · spremio ' + (s.updatedBy || '') + ' ' + fmt(s.updated) : '';
+    if (pcs.length) renderPcs();
+}
+function renderScripts() {
+    var h = '<tr><th>Naziv</th><th>Opis</th><th>Vrsta</th><th>Veličina</th><th>Spremljeno</th><th>Akcije</th></tr>';
+    if (scripts.length == 0) h += '<tr><td colspan="6" class="muted">Još nema spremljenih skripti.</td></tr>';
+    scripts.forEach(function (s) {
+        var id = esc(s.id);
+        if (editScript == s.id) {
+            h += '<tr class="sel"><td><input id="edName" type="text" size="28" value="' + esc(s.name) + '" /></td><td><textarea id="edDesc" style="height:50px">' + esc(s.desc || '') + '</textarea></td><td>' + esc(OS_LABEL[s.os]) + '<br />' + esc(s.shellLabel) + '</td><td>' + size(s.size) + '</td><td>' + esc(s.updatedBy || '') + '<br /><span class="muted">' + fmt(s.updated) + '</span></td>'
+                + '<td><input type="button" value="Spremi" onclick="saveEdit(\'' + id + '\')" /> <a onclick="editScript = null; renderScripts()">odustani</a> <span id="edMsg"></span></td></tr>';
+            return;
+        }
+        h += '<tr' + (openScript == s.id ? ' class="sel"' : '') + '><td><b>' + esc(s.name) + '</b>' + (s.file ? '<br /><span class="muted small">' + esc(s.file) + '</span>' : '') + '</td><td class="desc">' + (s.desc ? esc(s.desc) : '<span class="muted">–</span>') + '</td>'
+            + '<td>' + esc(OS_LABEL[s.os]) + '<br /><span class="muted">' + esc(s.shellLabel) + '</span></td><td>' + size(s.size) + '<br /><span class="muted small">' + s.lines + (s.lines % 10 == 1 && s.lines % 100 != 11 ? ' red' : (s.lines % 10 >= 2 && s.lines % 10 <= 4 && (s.lines % 100 < 12 || s.lines % 100 > 14)) ? ' retka' : ' redaka') + '</span></td>'
+            + '<td>' + esc(s.updatedBy || '') + '<br /><span class="muted">' + fmt(s.updated) + '</span></td>'
+            + '<td><a onclick="runScript(\'' + id + '\')">Pokreni…</a> · <a onclick="toggleScript(\'' + id + '\')">' + (openScript == s.id ? 'Sakrij' : 'Pregledaj') + '</a> · <a href="' + BASE + '&api=scriptdl&id=' + encodeURIComponent(s.id) + '">Preuzmi</a> · <a onclick="editScript = \'' + id + '\'; renderScripts()">Uredi</a> · <a onclick="delScript(\'' + id + '\')">Obriši</a></td></tr>';
+        if (openScript == s.id) h += '<tr><td colspan="6"><pre>' + (scriptText[s.id] != null ? esc(scriptText[s.id]) : 'Učitavam...') + '</pre></td></tr>';
+    });
+    document.getElementById('scripts').innerHTML = h;
+}
+function toggleScript(id) {
+    if (openScript == id) { openScript = null; renderScripts(); return; }
+    openScript = id; delete scriptText[id]; renderScripts();
+    get('script', '&id=' + encodeURIComponent(id)).then(function (d) { scriptText[id] = d.error ? 'Greška: ' + d.error : d.text; renderScripts(); });
+}
+// "Pokreni…": the script is chosen in the form above, the computers are picked there
+function runScript(id) {
+    document.getElementById('task').value = '_saved';
+    document.getElementById('savedSel').value = id;
+    taskChanged();
+    document.getElementById('task').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function saveEdit(id) {
+    var name = document.getElementById('edName').value.trim(), desc = document.getElementById('edDesc').value, m = document.getElementById('edMsg');
+    var s = scripts.find(function (x) { return x.id == id; });
+    var next = function () { post({ api: 'scriptdesc', id: id, desc: desc }).then(function (r) { if (r.error) { m.innerHTML = '<span class="err">' + esc(r.error) + '</span>'; return; } editScript = null; loadScripts(); }); };
+    if (s && name != s.name) post({ api: 'scriptrename', id: id, name: name }).then(function (r) { if (r.error) { m.innerHTML = '<span class="err">' + esc(r.error) + '</span>'; return; } next(); });
+    else next();
+}
+function delScript(id) {
+    var s = scripts.find(function (x) { return x.id == id; });
+    if (!s || !confirm('Obrisati skriptu „' + s.name + '“ sa servera? Poslovi koji su je već pokrenuli ostaju.')) return;
+    post({ api: 'scriptdel', id: id }).then(function () { if (openScript == id) openScript = null; loadScripts(); });
+}
+function upFileChanged() {
+    var f = document.getElementById('upFile').files[0];
+    if (f) document.getElementById('upName').value = f.name.replace(/\.[^.]*$/, '');
+}
+// POST the file itself to meshmaster-scripts/upload (the admin page form takes at most 100 kB)
+function sendScript(body, file, name, desc, msgEl, replace, done) {
+    msgEl.innerHTML = 'Spremam...';
+    var q = '?file=' + encodeURIComponent(file) + '&name=' + encodeURIComponent(name) + '&desc=' + encodeURIComponent(desc || '') + (replace ? '&replace=1' : '');
+    fetch('meshmaster-scripts/upload' + q, { method: 'POST', credentials: 'same-origin', headers: { 'X-MeshMaster': '1', 'Content-Type': 'application/octet-stream' }, body: body })
+        .then(function (r) { return r.json().catch(function () { return { error: 'HTTP ' + r.status }; }); })
+        .then(function (r) {
+            if (r.exists) {
+                if (confirm('Skripta „' + r.exists.name + '“ već postoji (spremio ' + (r.exists.updatedBy || '') + ' ' + fmt(r.exists.updated) + '). Zamijeniti je novom?')) return sendScript(body, file, name, desc, msgEl, true, done);
+                msgEl.innerHTML = '<span class="muted">Nije spremljeno.</span>'; return;
+            }
+            if (r.error) { msgEl.innerHTML = '<span class="err">' + esc(r.error) + '</span>'; return; }
+            msgEl.innerHTML = '<span class="ok">' + (r.replaced ? 'Zamijenjeno' : 'Spremljeno') + ': ' + esc(r.script.name) + ' (' + size(r.script.size) + ').</span>';
+            loadScripts();
+            if (done) done(r);
+        })
+        .catch(function (e) { msgEl.innerHTML = '<span class="err">' + esc(e) + '</span>'; });
+}
+function uploadScript() {
+    var f = document.getElementById('upFile').files[0], m = document.getElementById('upMsg');
+    if (!f) { m.innerHTML = '<span class="err">Odaberite datoteku.</span>'; return; }
+    if (!/\.(ps1|bat|cmd|sh)$/i.test(f.name)) { m.innerHTML = '<span class="err">Podržane su datoteke .ps1, .bat, .cmd i .sh.</span>'; return; }
+    if (f.size > 1048576) { m.innerHTML = '<span class="err">Skripta je veća od 1 MB.</span>'; return; }
+    var name = document.getElementById('upName').value.trim() || f.name.replace(/\.[^.]*$/, '');
+    sendScript(f, f.name, name, document.getElementById('upDesc').value, m, false, function () {
+        document.getElementById('upFile').value = ''; document.getElementById('upName').value = ''; document.getElementById('upDesc').value = '';
+    });
+}
+// "spremi kao skriptu na server" under the custom script fields
+function saveTyped(kind) {
+    var text = document.getElementById(kind + 'Script').value, shell = document.getElementById(kind + 'Shell').value, m = document.getElementById('startMsg');
+    if (!text.trim()) { m.innerHTML = '<span class="err">Polje sa skriptom je prazno.</span>'; return; }
+    var name = prompt('Naziv skripte:', document.getElementById('title').value.trim());
+    if (name == null || !name.trim()) return;
+    var desc = prompt('Opis (neobavezno):', '');
+    if (desc == null) desc = '';
+    if (shell == 'bash' && !/^#!/.test(text)) text = '#!/bin/bash\n' + text;   // .sh is run as bash only with a bash first line
+    var ext = { powershell: 'ps1', cmd: 'cmd', sh: 'sh', bash: 'sh' }[shell];
+    sendScript(new Blob([text], { type: 'text/plain' }), name.trim() + '.' + ext, name.trim(), desc, m, false);
+}
+
 function startJob() {
-    var msg = document.getElementById('startMsg');
-    var p = { api: 'start', taskId: document.getElementById('task').value, meshid: document.getElementById('mesh').value, runOffline: document.getElementById('runOffline').checked ? '1' : '0' };
+    var msg = document.getElementById('startMsg'), sel = selectedPcs();
+    var p = { api: 'start', taskId: document.getElementById('task').value, runOffline: document.getElementById('runOffline').checked ? '1' : '0' };
+    if (sel.length == 0) { msg.innerHTML = '<span class="err">Odaberite računala.</span>'; return; }
+    p.nodeids = sel.map(function (x) { return x.id; }).join(',');
     if (p.taskId == 'printers') { p.community = document.getElementById('community').value; p.ranges = document.getElementById('ranges').value; }
     if (p.taskId == '_custom') {
         p.title = document.getElementById('title').value; p.timeout = document.getElementById('timeout').value;
         p.winShell = document.getElementById('winShell').value; p.winScript = document.getElementById('winScript').value;
         p.unixShell = document.getElementById('unixShell').value; p.unixScript = document.getElementById('unixScript').value;
-        var target = (p.meshid == '*') ? 'SVIM uređajima' : 'svim uređajima u odabranoj grupi';
-        if (!confirm('Pokrenuti skriptu na ' + target + '?')) return;
+        if (!confirm('Pokrenuti skriptu na ' + pcsN(sel.length) + '?')) return;
+    }
+    if (p.taskId == '_saved') {
+        var s = currentScript();
+        if (!s) { msg.innerHTML = '<span class="err">Odaberite spremljenu skriptu (učitajte je u sekciji „Spremljene skripte“).</span>'; return; }
+        p.scriptId = s.id; p.timeout = document.getElementById('savedTimeout').value;
+        if (!confirm('Pokrenuti skriptu „' + s.name + '“ na ' + pcsN(sel.length) + '?')) return;
     }
     msg.innerHTML = 'Pokrećem...';
     post(p).then(function (r) {
@@ -127,7 +321,7 @@ function startJob() {
 
 function refreshJobs() {
     return get('jobs').then(function (d) {
-        var h = '<tr><th>Pokrenut</th><th>Zadatak</th><th>Grupa</th><th>Napredak</th><th>Stanje</th><th>Akcije</th></tr>';
+        var h = '<tr><th>Pokrenut</th><th>Zadatak</th><th>Računala</th><th>Napredak</th><th>Stanje</th><th>Akcije</th></tr>';
         if (d.jobs.length == 0) h += '<tr><td colspan="6" class="muted">Još nema poslova.</td></tr>';
         for (var i = 0; i < d.jobs.length; i++) {
             var j = d.jobs[i], c = j.counts;
