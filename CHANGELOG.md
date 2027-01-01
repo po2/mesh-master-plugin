@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.15.1
+- **Sigurnosni ispravak (Speedtest):** mapa `C:\ProgramData\MeshMaster\speedtest` i `C:\ProgramData\MeshMaster` iznad nje smiju pripadati samo SYSTEM-u ili Administratorima, ne smiju biti poveznice (junction / simbolička veza) i samo oni imaju prava na njih. Prije je običan korisnik mogao unaprijed napraviti mapu `C:\ProgramData\MeshMaster` i podmetnuti skriptu koju zadatak pokreće kao SYSTEM. Ako mapa nije ispravna, Speedtest se ne pokreće i javlja se zašto. Brisanje mape nikad ne slijedi poveznice.
+
 ## 0.15.0
 - **Tab Details** stranice računala: nova sekcija **Monitori** na kraju, u istom obliku kao MeshCentralove sekcije (novo i klasično sučelje).
   - Prikazuje zadnje dohvaćene monitore (naziv, proizvođač, serijski broj, proizveden, veličina, priključak, rezolucija) i grafičke adaptere, uz datum podataka.

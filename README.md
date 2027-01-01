@@ -88,7 +88,7 @@ Tab **Speedtest** na stranici Mesh Master (samo site administratori): mjerenje b
 - Offline računala dobiju postavke kad se spoje.
 - Prije pokretanja prikazuje se procjena prometa. Ookla test troši onoliko koliko veza može (pri 100/100 Mbit/s oko 250 MB po mjerenju).
 
-**Na računalu**: `C:\ProgramData\MeshMaster\speedtest\` (pristup samo SYSTEM i Administratori): `runner.ps1`, `pinger.ps1`, `tracer.ps1`, `config.json`, `results.jsonl` (brzina), `ping.jsonl` (ping po minuti i prekidi), `trace.jsonl` (traceroute), `ping-state.json`, `runner.log`, `ping.log`, `bin\speedtest.exe`. Potreban je PowerShell 3.0 ili noviji.
+**Na računalu**: `C:\ProgramData\MeshMaster\speedtest\` (pristup samo SYSTEM i Administratori; ta mapa i `C:\ProgramData\MeshMaster` moraju pripadati SYSTEM-u ili Administratorima i ne smiju biti poveznice, inače se Speedtest ne pokreće): `runner.ps1`, `pinger.ps1`, `tracer.ps1`, `config.json`, `results.jsonl` (brzina), `ping.jsonl` (ping po minuti i prekidi), `trace.jsonl` (traceroute), `ping-state.json`, `runner.log`, `ping.log`, `bin\speedtest.exe`. Potreban je PowerShell 3.0 ili noviji.
 
 **Ookla Speedtest CLI** se instalira preko wingeta (`Ookla.Speedtest.CLI`). Ako to ne uspije (npr. na Windows Serveru bez wingeta), računalo ga preuzima s MeshCentral servera: u tabu Speedtest učitajte *Speedtest CLI* za Windows (.zip ili speedtest.exe) sa stranice speedtest.net/apps/cli. Sprema se u `meshcentral-data/meshmaster-speedtest/speedtest.exe`. Plugin pri pokretanju prihvaća Ooklinu licencu (`--accept-license --accept-gdpr`); Ookla CLI se koristi prema Ooklinim uvjetima korištenja.
 

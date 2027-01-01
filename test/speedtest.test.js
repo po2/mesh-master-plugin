@@ -578,3 +578,11 @@ test('speedtest: traceroute', async () => {
     post(e, { api: 'ststop', id: 'node//win1', deleteData: '1' });
     assert.ok(!fs.existsSync(e.st._internal.cacheFile('node//win1', 'trace')));
 });
+
+test('the folder on the computer: ours only (not a link, owner SYSTEM / Administrators), deleted without following links', () => {
+    const setup = ctlScript({ action: 'setup', tests: [] });
+    assert.match(setup, /SecureDir \(Split-Path -Parent \$Dir\) \$false\s+SecureDir \$Dir \$true/);
+    assert.match(CTL, /function SecureDir[\s\S]*IsLink \$item[\s\S]*\$TrustedSids -notcontains \$o/);
+    assert.ok(!/icacls|Remove-Item -Recurse/.test(CTL), 'no tool that follows links');
+    assert.match(CTL, /SafeDelete \$Dir/);
+});
