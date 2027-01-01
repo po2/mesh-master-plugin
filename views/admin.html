@@ -93,11 +93,24 @@
 <style>
     /* Only the layout and what MeshCentral's style sheets do not have: the look comes from MeshCentral (theme, dark mode) */
     html, body { height: 100%; }
-    body { margin: 0; overflow: auto; background: var(--page-bg, #fff) !important; }
+    body { margin: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--page-bg, #fff) !important; }
     html:not([data-bs-theme]) body { color: var(--page-color, #222); font-size: 13px; }     /* classic UI */
     html[data-bs-theme] body { font-size: 13px; }
     body:not(.framed) { padding: 8px; box-sizing: border-box; font-family: Arial, Helvetica, sans-serif; }
-    .page { padding: 0 4px 16px; }
+    .mmtabs { flex: none; }
+    .page { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 4px; }
+    .pane { flex: 1; min-height: 0; display: none; flex-direction: column; }
+    .pane.on { display: flex; }
+    .scroll { flex: 1; min-height: 0; overflow: auto; padding-bottom: 12px; }
+    .pane > .tools { flex: none; margin-top: 0; }
+    .pane > .muted { flex: none; margin: 0 0 6px; }
+    .scroll > h3:first-child { margin-top: 2px; }
+    /* the page's own tabs: pills under Mesh Master's tabs */
+    .sub { flex: none; display: flex; flex-wrap: wrap; list-style: none; margin: 0 0 8px; padding: 0; gap: 4px; font-size: 13px; }
+    .sub .nav-link { padding: 4px 12px; cursor: pointer; }
+    html:not([data-bs-theme]) .sub a { display: block; padding: 4px 12px; border-radius: 4px; color: inherit; text-decoration: none; }
+    html:not([data-bs-theme]) .sub a.active { background: rgba(128, 128, 128, .25); font-weight: bold; }
+    .scroll table.list th { position: sticky; top: 0; z-index: 1; background: var(--page-bg, #fff); }
     h2 { font-size: 20px; margin: 4px 0 10px; }
     .framed h2 { display: none; }
     h3 { font-size: 15px; font-weight: bold; margin: 18px 0 6px; }
@@ -143,8 +156,8 @@
     .warn { color: #d08000; }
     .st-running, .st-waiting { color: #0d6efd; }
     .st-offline { opacity: .6; }
-    .on { color: #198754; }
-    .off { color: #999; }
+    span.on { color: #198754; }
+    span.off { color: #999; }
     .small { font-size: 11px; }
 </style>
 </head>
@@ -156,18 +169,42 @@
 </ul>
 <div class="page">
 <h2>Mesh Master</h2>
+<ul class="nav nav-pills sub" id="sub">
+    <li class="nav-item"><a class="nav-link" data-v="jobs" onclick="show('jobs')">Poslovi</a></li>
+    <li class="nav-item"><a class="nav-link" data-v="new" onclick="show('new')">Novo pokretanje</a></li>
+    <li class="nav-item"><a class="nav-link" data-v="scripts" onclick="show('scripts')">Spremljene skripte</a></li>
+</ul>
 
-<div class="tools style14">
-    <label>Zadatak <select id="task" class="form-select form-select-sm" onchange="taskChanged()"></select></label>
-    <input type="button" class="btn btn-primary btn-sm" value="Pokreni" onclick="startJob()" />
-    <label><input id="runOffline" type="checkbox" class="form-check-input" checked /> Offline računala obradi kad se spoje</label>
-    <span id="startMsg"></span>
+<!-- Poslovi: the toolbar stays, the table scrolls -->
+<div class="pane" id="pane-jobs">
+    <div class="tools style14"><input type="button" class="btn btn-primary btn-sm" value="Novo pokretanje" onclick="show('new')" />
+        <span id="jobsCount" class="muted"></span>
+        <span class="muted" style="margin-left:auto">rezultati se čuvaju na serveru, zadnjih 30 poslova</span></div>
+    <div class="scroll"><table id="jobs" class="list"><tr><th>Pokrenut</th><th>Zadatak</th><th>Računala</th><th>Napredak</th><th>Stanje</th><th>Akcije</th></tr></table></div>
 </div>
+
+<!-- the results of one job, in place of the list -->
+<div class="pane" id="pane-job">
+    <div class="tools style14"><input type="button" class="btn btn-secondary btn-sm" value="← Natrag na poslove" onclick="closeJob()" />
+        <b id="jobTitle"></b>
+        <label>Prikaži <select id="filter" class="form-select form-select-sm" onchange="renderJob(); remember()"><option value="">Sve</option><option value="done">Gotovo</option><option value="error">Greška</option><option value="offline">Offline</option><option value="running">Izvršava se</option></select></label>
+        <a id="jobCsv" class="btn btn-primary btn-sm">Preuzmi CSV</a>
+        <input type="button" id="jobRetry" class="btn btn-secondary btn-sm" value="Ponovi neuspjele" onclick="act('retry', currentJob)" style="display:none" />
+        <input type="button" id="jobStop" class="btn btn-secondary btn-sm" value="Zaustavi" onclick="act('stop', currentJob)" style="display:none" />
+        <span id="jobState" class="muted" style="margin-left:auto"></span></div>
+    <div class="scroll"><table id="nodes" class="list"></table></div>
+</div>
+
+<!-- Novo pokretanje -->
+<div class="pane" id="pane-new">
+    <div class="scroll">
+    <h3>Zadatak</h3>
+    <div class="row2"><label>Zadatak <select id="task" class="form-select form-select-sm" onchange="taskChanged()"></select></label></div>
 <div class="opts">
     <div id="savedBox" style="display:none">
         <div class="row2"><label>Skripta <select id="savedSel" class="form-select form-select-sm" onchange="savedChanged()"></select></label>
             <label>Timeout (s) <input id="savedTimeout" type="number" class="form-control form-control-sm" value="120" min="5" max="3600" style="width:80px" /></label>
-            <span class="muted">skripte se učitavaju u dijelu „Spremljene skripte“ ispod</span></div>
+            <span class="muted">skripte se učitavaju na kartici „Spremljene skripte“</span></div>
         <div class="row2 muted" id="savedDesc" style="white-space:pre-wrap"></div>
     </div>
     <div id="printersBox" style="display:none">
@@ -198,22 +235,21 @@
 </div>
 <div id="pcs" class="muted">Učitavam...</div>
 
-<h3>Spremljene skripte <span class="muted">(na serveru; pokreću se ovdje na više računala ili kod pojedinog računala: Plugins → Mesh Master)</span></h3>
-<div class="row2"><input id="upFile" type="file" class="form-control form-control-sm" accept=".ps1,.bat,.cmd,.sh" onchange="upFileChanged()" />
+    <div class="row2"><label><input id="runOffline" type="checkbox" class="form-check-input" checked /> Offline računala obradi kad se spoje</label></div>
+    <div class="tools style14"><input type="button" class="btn btn-primary btn-sm" value="Pokreni" onclick="startJob()" />
+        <input type="button" class="btn btn-secondary btn-sm" value="Odustani" onclick="show('jobs')" /> <span id="startMsg"></span></div>
+    </div>
+</div>
+
+<!-- Spremljene skripte -->
+<div class="pane" id="pane-scripts">
+    <div class="tools style14"><input id="upFile" type="file" class="form-control form-control-sm" accept=".ps1,.bat,.cmd,.sh" onchange="upFileChanged()" />
     <label>Naziv <input id="upName" type="text" class="form-control form-control-sm" size="30" placeholder="iz imena datoteke" /></label>
     <label>Opis <input id="upDesc" type="text" class="form-control form-control-sm" size="34" placeholder="neobavezno" /></label>
     <input type="button" class="btn btn-secondary btn-sm" value="Učitaj na server" onclick="uploadScript()" /> <span id="upMsg"></span></div>
-<div class="muted small">.ps1 = PowerShell, .bat / .cmd = cmd (Windows); .sh = sh, ili bash ako prvi red sadrži „bash“ (Linux / macOS). Najviše 1 MB. Skripta s istim nazivom zamjenjuje staru (uz potvrdu).</div>
-<table id="scripts" class="list"></table>
-
-<h3>Poslovi <span class="muted">(rezultati se čuvaju na serveru, zadnjih 30 poslova)</span></h3>
-<table id="jobs" class="list"><tr><th>Pokrenut</th><th>Zadatak</th><th>Računala</th><th>Napredak</th><th>Stanje</th><th>Akcije</th></tr></table>
-
-<div id="jobBox" style="display:none">
-    <h3><span id="jobTitle"></span></h3>
-    <div class="row2"><a id="jobCsv" class="btn btn-primary btn-sm">Preuzmi CSV</a>
-        <label>Prikaži <select id="filter" class="form-select form-select-sm" onchange="renderJob()"><option value="">Sve</option><option value="done">Gotovo</option><option value="error">Greška</option><option value="offline">Offline</option><option value="running">Izvršava se</option></select></label></div>
-    <table id="nodes" class="list"></table>
+    <div class="muted small">.ps1 = PowerShell, .bat / .cmd = cmd (Windows); .sh = sh, ili bash ako prvi red sadrži „bash“ (Linux / macOS). Najviše 1 MB. Skripta s istim nazivom zamjenjuje staru (uz potvrdu).</div>
+    <div class="muted small">Skripte su na serveru; pokreću se na kartici „Novo pokretanje“ (ili „Pokreni…“ u tablici) ili kod pojedinog računala: Plugins → Mesh Master.</div>
+    <div class="scroll"><table id="scripts" class="list"></table></div>
 </div>
 </div>
 
@@ -226,7 +262,20 @@ try { window.sessionStorage.setItem('meshmasterTab', 'bulk'); } catch (ex) { }
 var BASE = 'pluginadmin.ashx?pin=meshmaster';
 var currentJob = null, currentJobData = null, pollTimer = null;
 var LABEL = { waiting: 'Čeka', running: 'Izvršava se', done: 'Gotovo', error: 'Greška', offline: 'Offline' };
-var pcs = [], checked = {}, scripts = [], openScript = null, editScript = null, scriptText = {};
+var pcs = [], checked = {}, scripts = [], openScript = null, editScript = null, scriptText = {}, view = 'jobs';
+// the page's own tabs (and a job's results in place of the list); remembered for F5
+function show(v) {
+    view = v;
+    ['jobs', 'job', 'new', 'scripts'].forEach(function (x) { document.getElementById('pane-' + x).classList.toggle('on', x == v); });
+    var tabs = document.querySelectorAll('#sub a');
+    for (var i = 0; i < tabs.length; i++) { var on = tabs[i].getAttribute('data-v') == (v == 'job' ? 'jobs' : v); tabs[i].classList.toggle('active', on); if (on) tabs[i].setAttribute('aria-current', 'page'); else tabs[i].removeAttribute('aria-current'); }
+    if (v != 'job' && currentJob) { currentJob = null; currentJobData = null; if (pollTimer) clearTimeout(pollTimer); refreshJobs(); }
+    remember();
+}
+function remember() {
+    try { sessionStorage.setItem('meshmasterBulkView', view == 'job' && currentJob ? 'job:' + document.getElementById('filter').value + ':' + currentJob : view); } catch (ex) { }
+}
+function closeJob() { show('jobs'); }
 var OS_LABEL = { win: 'Windows', unix: 'Linux / macOS' };
 // the lists as MeshCentral's own (Bootstrap's table in the newer UI)
 (function () { var bs = document.documentElement.hasAttribute('data-bs-theme'), t = document.querySelectorAll('table.list'); for (var i = 0; i < t.length; i++) t[i].className = 'list' + (bs ? ' table table-hover bs' : ''); })();
@@ -354,7 +403,7 @@ function runScript(id) {
     document.getElementById('task').value = '_saved';
     document.getElementById('savedSel').value = id;
     taskChanged();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    show('new');
 }
 function saveEdit(id) {
     var name = document.getElementById('edName').value.trim(), desc = document.getElementById('edDesc').value, m = document.getElementById('edMsg');
@@ -434,7 +483,7 @@ function startJob() {
     msg.innerHTML = 'Pokrećem...';
     post(p).then(function (r) {
         if (r.error) { msg.innerHTML = '<span class="err">' + esc(r.error) + '</span>'; return; }
-        msg.innerHTML = '<span class="ok">Pokrenuto.</span>';
+        msg.innerHTML = '';
         showJob(r.id);
     });
 }
@@ -457,23 +506,30 @@ function refreshJobs() {
                 + ' · <a onclick="if (confirm(\'Obrisati posao i rezultate?\')) act(\'delete\',\'' + j.id + '\')">Obriši</a></td></tr>';
         }
         document.getElementById('jobs').innerHTML = h;
+        document.getElementById('jobsCount').textContent = d.jobs.length ? (d.jobs.length + (d.jobs.length % 10 == 1 && d.jobs.length % 100 != 11 ? ' posao' : (d.jobs.length % 10 >= 2 && d.jobs.length % 10 <= 4 && (d.jobs.length % 100 < 12 || d.jobs.length % 100 > 14)) ? ' posla' : ' poslova')) : '';
         return d;
     });
 }
 
 function act(api, id) {
     post({ api: api, id: id }).then(function () {
-        if (api == 'delete' && id == currentJob) { currentJob = null; document.getElementById('jobBox').style.display = 'none'; }
+        if (api == 'delete' && id == currentJob) { show('jobs'); return; }
         refreshJobs(); if (currentJob) loadJob();
     });
 }
 
-function showJob(id) { currentJob = id; loadJob(); refreshJobs(); }
+function showJob(id) {
+    if (currentJob != id) document.getElementById('filter').value = '';
+    currentJob = id; currentJobData = null;
+    document.getElementById('jobTitle').textContent = ''; document.getElementById('nodes').innerHTML = '';
+    show('job'); loadJob();
+}
 
 function loadJob() {
     if (!currentJob) return;
     get('job', '&id=' + encodeURIComponent(currentJob)).then(function (d) {
-        if (d.error) return;
+        if (d.error) { if (view == 'job') show('jobs'); return; }
+        if (d.id != currentJob) return;
         currentJobData = d;
         renderJob();
         schedulePoll(d.active);
@@ -482,7 +538,7 @@ function loadJob() {
 
 function schedulePoll(active) {
     if (pollTimer) clearTimeout(pollTimer);
-    pollTimer = setTimeout(function () { refreshJobs(); loadJob(); }, active ? 3000 : 15000);
+    pollTimer = setTimeout(function () { if (currentJob) loadJob(); }, active ? 3000 : 15000);
 }
 
 function monitorSummary(n) {
@@ -510,8 +566,12 @@ function printerSummary(n) {
 
 function renderJob() {
     var d = currentJobData; if (!d) return;
-    document.getElementById('jobBox').style.display = '';
-    document.getElementById('jobTitle').innerHTML = esc(d.title) + ' – ' + esc(d.meshName) + ' <span class="muted">(' + fmt(d.created) + ')</span>';
+    document.getElementById('jobTitle').innerHTML = esc(d.title) + ' – ' + esc(d.meshName) + ' <span class="muted" style="font-weight:normal">(' + fmt(d.created) + ', ' + esc(d.createdBy || '') + ')</span>';
+    var bad = d.nodes.filter(function (n) { return n.status == 'error' || n.status == 'offline'; }).length;
+    var busy = d.nodes.filter(function (n) { return n.status == 'running' || n.status == 'waiting'; }).length;
+    document.getElementById('jobRetry').style.display = bad ? '' : 'none';
+    document.getElementById('jobStop').style.display = (d.active && d.runOffline) ? '' : 'none';
+    document.getElementById('jobState').textContent = d.nodes.filter(function (n) { return n.status == 'done'; }).length + ' / ' + d.nodes.length + ' gotovo' + (busy ? ', ' + busy + ' u tijeku' : '') + ' · ' + (d.active ? (d.runOffline && !busy ? 'čeka offline uređaje' : 'u tijeku') : (d.stopped ? 'zaustavljen' : 'završen'));
     document.getElementById('jobCsv').href = BASE + '&csv=' + d.id;
     var f = document.getElementById('filter').value;
     var nodes = d.nodes.slice().sort(function (a, b) { return a.name.localeCompare(b.name); });
@@ -532,6 +592,13 @@ function renderJob() {
 }
 
 init();
+(function () {
+    var v = 'jobs';
+    try { v = sessionStorage.getItem('meshmasterBulkView') || 'jobs'; } catch (ex) { }
+    var j = /^job:([a-z]*):(.+)$/.exec(v);
+    if (j) { document.getElementById('filter').value = j[1]; currentJob = j[2]; show('job'); loadJob(); return; }
+    show(['jobs', 'new', 'scripts'].indexOf(v) >= 0 ? v : 'jobs');
+})();
 setInterval(function () { if (!currentJob) refreshJobs(); }, 10000);
 </script>
 </body>

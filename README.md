@@ -14,7 +14,7 @@ Plugin za [MeshCentral](https://github.com/Ylianst/MeshCentral) koji preko MeshA
 
 ## Skupno pokretanje i CSV
 
-**Ikona Mesh Master na dnu bočnog izbornika** (ili My Server → Plugins → „Mesh Master“), tab *Pokretanje na više računala* (samo site administratori). Stranica izgleda kao MeshCentralove stranice i prati odabranu temu, svijetli/tamni način i vlastiti CSS, u novom i u klasičnom sučelju:
+**Ikona Mesh Master na dnu bočnog izbornika** (ili My Server → Plugins → „Mesh Master“), tab *Pokretanje na više računala* (samo site administratori). Stranica izgleda kao MeshCentralove stranice i prati odabranu temu, svijetli/tamni način i vlastiti CSS, u novom i u klasičnom sučelju. Ima podkartice **Poslovi** (popis poslova; *Prikaži* otvara rezultate posla umjesto popisa), **Novo pokretanje** i **Spremljene skripte**:
 
 - odaberite zadatak (*Monitori*, *Pisači u mreži (SNMP)*, *Prilagođena skripta* – posebno polje za Windows i za Linux/macOS – ili *Spremljena skripta*) i označite računala pa **Pokreni**;
 - **računala** se biraju kao na tabu Speedtest: grupa, pretraga po imenu (velika i mala slova i č, ć, š, ž, đ nisu bitni), kvačice s oznakom online/offline te *označi sve* / *ništa* (samo prikazana). Za spremljenu skriptu prikazuju se samo računala s OS-om za koji je skripta;

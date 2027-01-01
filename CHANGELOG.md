@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.18.0
+- **Pokretanje na više računala** – nova organizacija stranice, s manje skrolanja (kao Speedtest). Funkcije i tekstovi su ostali isti.
+  - Podkartice **Poslovi** (otvara se prva), **Novo pokretanje** i **Spremljene skripte**.
+  - *Poslovi*: traka s gumbom *Novo pokretanje* ostaje na mjestu, a pomiče se samo tablica poslova (naslovi stupaca ostaju vidljivi).
+  - *Novo pokretanje*: zadatak i njegove opcije, računala, *Offline računala obradi kad se spoje* te *Pokreni* i *Odustani*. Nakon pokretanja odmah se otvaraju rezultati novog posla.
+  - *Spremljene skripte*: učitavanje skripte i tablica skripti. *Pokreni…* prelazi na *Novo pokretanje* s odabranom skriptom.
+  - **Rezultati posla** otvaraju se umjesto popisa poslova, s trakom: *← Natrag na poslove*, naziv posla, filtar, *Preuzmi CSV*, *Ponovi neuspjele*, *Zaustavi* (kad se posao može zaustaviti) i napredak.
+  - Nakon F5 otvara se ista podkartica, odnosno rezultati istog posla s istim filtrom.
+
 ## 0.17.0
 - **Speedtest** – nova organizacija stranice, s manje skrolanja. Funkcije i tekstovi su ostali isti.
   - Podkartice **Računala** (otvara se prva), **Novi speedtest** i **Postavke**.
