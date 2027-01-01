@@ -22,10 +22,11 @@
     a { color: #036; cursor: pointer; }
     button, input[type=button] { cursor: pointer; }
     tr.sel { background: #fff8d0; }
-    .tabs { display: flex; border-bottom: 2px solid #036; margin: 0 0 12px; }
-    .tabs a { padding: 7px 16px; margin-right: 3px; background: #e6e9ee; color: #036; text-decoration: none; border: 1px solid #c5cbd4; border-bottom: none; border-radius: 5px 5px 0 0; font-weight: bold; }
-    .tabs a.on { background: #036; color: #fff; border-color: #036; cursor: default; }
-    .tabs a:not(.on):hover { background: #d5dbe4; }
+    /* Mesh Master's tabs, in the shape of MeshCentral's (this page does not take MeshCentral's style sheets yet) */
+    .mmtabs { display: flex; flex-wrap: wrap; list-style: none; margin: 0 0 12px; padding: 0 4px; border-bottom: 1px solid #dee2e6; }
+    .mmtabs a { display: block; padding: 7px 14px; margin-bottom: -1px; border: 1px solid transparent; border-radius: 6px 6px 0 0; color: inherit; text-decoration: none; }
+    .mmtabs a:hover { border-color: #e9ecef #e9ecef #dee2e6; }
+    .mmtabs a.active { background: #fff; border-color: #dee2e6 #dee2e6 #fff; cursor: default; }
     #pcs { max-height: 190px; overflow: auto; border: 1px solid #ccc; padding: 4px 6px; margin: 4px 0; columns: 3 240px; }
     #pcs label { display: block; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     #tests td { vertical-align: middle; }
@@ -50,7 +51,11 @@
 </style>
 </head>
 <body>
-<div class="tabs"><a href="pluginadmin.ashx?pin=meshmaster">Pokretanje na više računala</a><a href="pluginadmin.ashx?pin=meshmaster&amp;page=serials">Serijski brojevi računala</a><a class="on">Speedtest</a></div>
+<ul class="mmtabs">
+    <li><a href="pluginadmin.ashx?pin=meshmaster">Pokretanje na više računala</a></li>
+    <li><a href="pluginadmin.ashx?pin=meshmaster&amp;page=serials">Serijski brojevi računala</a></li>
+    <li><a class="active" aria-current="page">Speedtest</a></li>
+</ul>
 
 <div class="sec">
     <b>Novi speedtest</b> <span class="muted">(samo Windows računala; testovi se izvršavaju na samom računalu iz Task Schedulera i rezultati se spremaju na njemu)</span>

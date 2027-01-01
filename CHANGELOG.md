@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.16.0
+- **Pokretanje na više računala** – novi izgled, kao MeshCentralove stranice. Funkcije i tekstovi su ostali isti.
+  - Stranica preuzima MeshCentralove stilove, pa prati odabranu temu, svijetli/tamni način i vlastiti CSS, u novom i u klasičnom sučelju.
+  - Gumbi, izbornici i polja u MeshCentralovom stilu (*Pokreni* je plavi gumb), a tablice kao popisi u MeshCentralu, bez okvira oko ćelija.
+  - Na vrhu je traka s izborom zadatka, gumbom *Pokreni* i opcijom za offline računala. Ispod su dijelovi *Računala*, *Spremljene skripte*, *Poslovi* i rezultati odabranog posla, s naslovima umjesto sivih okvira.
+  - Stranica koristi cijelu visinu prozora.
+- Kartice na vrhu (Pokretanje na više računala, Serijski brojevi računala, Speedtest) izgledaju kao MeshCentralove kartice, na sve tri stranice. Sadržaj kartice Speedtest još nije mijenjan.
+
 ## 0.15.1
 - **Sigurnosni ispravak (Speedtest):** mapa `C:\ProgramData\MeshMaster\speedtest` i `C:\ProgramData\MeshMaster` iznad nje smiju pripadati samo SYSTEM-u ili Administratorima, ne smiju biti poveznice (junction / simbolička veza) i samo oni imaju prava na njih. Prije je običan korisnik mogao unaprijed napraviti mapu `C:\ProgramData\MeshMaster` i podmetnuti skriptu koju zadatak pokreće kao SYSTEM. Ako mapa nije ispravna, Speedtest se ne pokreće i javlja se zašto. Brisanje mape nikad ne slijedi poveznice.
 

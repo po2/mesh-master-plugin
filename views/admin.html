@@ -3,102 +3,218 @@
 <head>
 <meta charset="utf-8" />
 <title>Mesh Master</title>
+<script>
+"use strict";
+// The look comes from the MeshCentral page around this one: its style sheets (including the selected theme and any
+// custom CSS), light/dark mode and background are copied here, and again whenever they change.
+(function () {
+    var p, doc;
+    try { p = window.parent; if ((p === window) || !p.document.getElementById('p43iframe')) return; doc = p.document; } catch (ex) { return; }
+    var root = document.documentElement, skip = /\/(ol|ol3-contextmenu|xterm|flatpickr|select2[^\/]*?)(\.min)?\.css/i;
+    var links = [], anchor = document.currentScript;
+
+    function background() {
+        var frame = p.document.getElementById('p43iframe');
+        root.style.setProperty('--page-color', p.getComputedStyle(frame).color);
+        for (var e = frame; e; e = e.parentElement) {
+            var c = p.getComputedStyle(e).backgroundColor;
+            if (c && (c !== 'transparent') && !/^rgba\(.*,\s*0\)$/.test(c)) { root.style.setProperty('--page-bg', c); return; }
+        }
+    }
+    function show() { root.style.visibility = ''; }
+    function loaded() { background(); if (links.every(function (l) { return l.done; })) show(); }
+    function sync() {
+        var mode = doc.documentElement.getAttribute('data-bs-theme');
+        if (mode) root.setAttribute('data-bs-theme', mode); else root.removeAttribute('data-bs-theme');
+        if (document.body) document.body.classList.toggle('night', doc.body.classList.contains('night'));
+        var from = [].filter.call(doc.querySelectorAll('link[rel~="stylesheet"]'), function (l) { return l.href && !skip.test(l.href); });
+        while (links.length > from.length) links.pop().remove();
+        from.forEach(function (l, i) {
+            var mine = links[i];
+            if (!mine) {
+                mine = links[i] = document.createElement('link');
+                mine.rel = 'stylesheet';
+                mine.onload = mine.onerror = function () { mine.done = true; loaded(); };
+                anchor.parentNode.insertBefore(mine, anchor);   // before this page's own <style>
+            }
+            if (mine.href !== l.href) { mine.done = false; mine.href = l.href; }
+        });
+        background();
+    }
+
+    // MeshCentral makes the panel's frame lower than the space there is: use all of it, down to the footer or the
+    // bottom of the window. Never more than that, so MeshCentral's page does not get a scroll bar of its own.
+    var frame = doc.getElementById('p43iframe'), own = null, fitted = null;
+    function fit() {
+        var s = frame.style, html = doc.documentElement;
+        if (s.height !== fitted) own = { height: s.height, maxHeight: s.maxHeight };      // (re)set by MeshCentral
+        if (!frame.offsetParent) return;        // panel not shown
+        var top = frame.getBoundingClientRect().top;
+        s.display = 'block';        // inline, it would leave a few pixels below for text
+        s.maxHeight = 'none';
+        // down to the bottom of the window first, then only as far as the layout around it has room
+        s.height = Math.max(html.clientHeight - top, 0) + 'px';
+        var bottom = html.clientHeight;
+        ['column_l', 'footer'].forEach(function (id) {
+            var e = doc.getElementById(id), r = (e && e.offsetHeight) ? e.getBoundingClientRect() : null;
+            if (r) bottom = Math.min(bottom, (id === 'footer') ? r.top : r.bottom);
+        });
+        var h = Math.floor(bottom - top - 4);
+        s.height = Math.max(h, 0) + 'px';
+        h -= Math.max(html.scrollHeight - html.clientHeight, 0);       // what is below the frame has to fit too
+        if (h >= 150) { s.height = h + 'px'; fitted = s.height; }
+        else { s.height = own.height; s.maxHeight = own.maxHeight; fitted = null; }      // very low window
+        styles.takeRecords();       // these changes are ours
+    }
+    var sizes = new p.ResizeObserver(fit), styles = new p.MutationObserver(fit);
+    [doc.getElementById('p43'), doc.getElementById('column_l'), doc.getElementById('footer')].forEach(function (e) { if (e) sizes.observe(e); });
+    styles.observe(frame, { attributes: true, attributeFilter: ['style'] });
+    p.addEventListener('resize', fit);
+    fit();
+
+    root.style.visibility = 'hidden';       // no flash of the unstyled page
+    setTimeout(show, 1500);
+    sync();
+    document.addEventListener('DOMContentLoaded', sync);
+    var watch = new p.MutationObserver(sync);
+    watch.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-bs-theme'] });
+    watch.observe(doc.body, { attributes: true, attributeFilter: ['class', 'style'] });
+    watch.observe(doc.head, { childList: true, subtree: true, attributes: true, attributeFilter: ['href'] });
+    doc.addEventListener('load', background, true);     // the page's own style sheet arrived after the copy here
+    window.addEventListener('pagehide', function () {
+        watch.disconnect(); sizes.disconnect(); styles.disconnect();
+        doc.removeEventListener('load', background, true);
+        p.removeEventListener('resize', fit);
+        // another plugin's page gets the frame as MeshCentral made it
+        if (own && (frame.style.height === fitted)) { frame.style.height = own.height; frame.style.maxHeight = own.maxHeight; frame.style.display = ''; }
+    });
+})();
+</script>
 <style>
-    body { font-family: Arial, Helvetica, sans-serif; font-size: 13px; margin: 8px; color: #222; background: #fff; }
-    h2 { font-size: 16px; margin: 4px 0 10px; }
-    h3 { font-size: 14px; margin: 14px 0 6px; }
-    .sec { border: 1px solid #bbb; border-radius: 4px; padding: 10px; margin-bottom: 12px; }
-    label { margin-right: 12px; }
-    table { border-collapse: collapse; width: 100%; margin: 6px 0; }
-    th, td { border: 1px solid #ccc; padding: 4px 6px; text-align: left; vertical-align: top; }
-    th { background: #eee; }
-    textarea { width: 100%; height: 90px; font-family: monospace; box-sizing: border-box; }
-    pre { background: #f4f4f4; padding: 4px; margin: 2px 0; max-height: 200px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
-    .muted { color: #777; }
-    .err { color: #c00; }
-    .ok { color: #070; }
-    .st-running, .st-waiting { color: #06c; }
-    .st-offline { color: #888; }
-    .row { margin: 6px 0; }
+    /* Only the layout and what MeshCentral's style sheets do not have: the look comes from MeshCentral (theme, dark mode) */
+    html, body { height: 100%; }
+    body { margin: 0; overflow: auto; background: var(--page-bg, #fff) !important; }
+    html:not([data-bs-theme]) body { color: var(--page-color, #222); font-size: 13px; }     /* classic UI */
+    html[data-bs-theme] body { font-size: 13px; }
+    body:not(.framed) { padding: 8px; box-sizing: border-box; font-family: Arial, Helvetica, sans-serif; }
+    .page { padding: 0 4px 16px; }
+    h2 { font-size: 20px; margin: 4px 0 10px; }
+    .framed h2 { display: none; }
+    h3 { font-size: 15px; font-weight: bold; margin: 18px 0 6px; }
+    h3 .muted { font-weight: normal; font-size: 12px; }
+    /* Mesh Master's tabs: Bootstrap's in the newer UI, the same shape drawn here in the classic one */
+    .mmtabs { display: flex; flex-wrap: wrap; list-style: none; margin: 0 0 10px; padding: 0 4px; font-size: 13px; }
+    .mmtabs a { cursor: pointer; }
+    html:not([data-bs-theme]) .mmtabs { border-bottom: 1px solid rgba(128, 128, 128, .5); }
+    html:not([data-bs-theme]) .mmtabs a { display: block; padding: 6px 14px; margin-bottom: -1px; border: 1px solid transparent; border-radius: 4px 4px 0 0; color: inherit; text-decoration: none; }
+    html:not([data-bs-theme]) .mmtabs a.active { border-color: rgba(128, 128, 128, .5) rgba(128, 128, 128, .5) var(--page-bg, #fff); background: var(--page-bg, #fff); font-weight: bold; }
+    .style14.tools { height: auto; width: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px; }
+    .row2 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 6px 0; }
+    label { margin: 0; }
+    .row2 label, .tools label { white-space: nowrap; }
+    .tools select, .tools input[type=text], .tools input[type=number], .row2 select, .row2 input[type=text], .row2 input[type=number], .row2 input[type=search], .row2 input[type=file], .grid select { width: auto; max-width: 100%; display: inline-block; vertical-align: middle; }
+    .row2 .form-control-sm, .row2 .form-select-sm, .tools .form-select-sm, .grid .form-select-sm { min-height: 0; padding-top: 2px; padding-bottom: 2px; }
+    .row2 .form-select-sm, .tools .form-select-sm, .grid .form-select-sm { padding-right: 28px; }
+    input[type=file].form-control-sm { padding: 0; }
+    .opts { margin: 8px 0 4px; }
     .grid { display: flex; gap: 12px; }
-    .grid > div { flex: 1; }
-    button, input[type=button] { cursor: pointer; }
-    tr.sel { background: #fff8d0; }
-    a { color: #036; cursor: pointer; }
-    .tabs { display: flex; border-bottom: 2px solid #036; margin: 0 0 12px; }
-    .tabs a { padding: 7px 16px; margin-right: 3px; background: #e6e9ee; color: #036; text-decoration: none; border: 1px solid #c5cbd4; border-bottom: none; border-radius: 5px 5px 0 0; font-weight: bold; }
-    .tabs a.on { background: #036; color: #fff; border-color: #036; cursor: default; }
-    .tabs a:not(.on):hover { background: #d5dbe4; }
-    #pcs { max-height: 190px; overflow: auto; border: 1px solid #ccc; padding: 4px 6px; margin: 4px 0; columns: 3 240px; }
+    .grid > div { flex: 1; min-width: 0; }
+    textarea { width: 100%; height: 110px; font-family: monospace !important; font-size: 12px !important; box-sizing: border-box; margin: 4px 0 2px; }
+    #pcs { max-height: 190px; overflow: auto; border: 1px solid rgba(128, 128, 128, .5); border-radius: 4px; padding: 4px 8px; margin: 4px 0; columns: 3 240px; }
     #pcs label { display: block; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .on { color: #090; }
-    .off { color: #aaa; }
-    .warn { color: #a60; }
+    /* tables as MeshCentral's own lists (Bootstrap's table in the newer UI) */
+    table.list { border-collapse: separate; border-spacing: 0; width: 100%; margin: 4px 0; }
+    table.list th, table.list td { text-align: left; vertical-align: top; padding: 4px 6px; }
+    table.list th { white-space: nowrap; }
+    table.list:not(.bs) th, table.list:not(.bs) td { border-bottom: 1px solid rgba(128, 128, 128, .4); }
+    table.list:not(.bs) th { color: gray; }
+    table.list:not(.bs) tr:hover td { background: rgba(128, 128, 128, .12); }
+    tr.sel > td { --bs-table-bg-state: rgba(255, 193, 7, .22); background: rgba(255, 193, 7, .22); }
+    td.nw { white-space: nowrap; }
+    pre { background: rgba(128, 128, 128, .12); color: inherit; padding: 4px 6px; margin: 2px 0; max-height: 200px; overflow: auto; white-space: pre-wrap; word-break: break-all; border-radius: 3px; font-size: 12px; }
     #scripts td.desc { white-space: pre-wrap; }
     #scripts pre { max-height: 400px; }
-    #scripts tr.sel td { background: #fff8d0; }
+    /* action links have no address: as links anyway (Bootstrap shows such links as plain text) */
+    body a:not([href]):not([class]) { color: rgba(var(--bs-link-color-rgb, 0, 51, 102), 1); text-decoration: underline; cursor: pointer; }
+    body a:not([href]):not([class]):hover { color: rgba(var(--bs-link-hover-color-rgb, 0, 51, 102), 1); }
+    .muted { opacity: .65; }
+    .err { color: #dc3545; }
+    .ok { color: #198754; }
+    .warn { color: #d08000; }
+    .st-running, .st-waiting { color: #0d6efd; }
+    .st-offline { opacity: .6; }
+    .on { color: #198754; }
+    .off { color: #999; }
     .small { font-size: 11px; }
 </style>
 </head>
 <body>
-<div class="tabs"><a class="on">Pokretanje na više računala</a><a href="pluginadmin.ashx?pin=meshmaster&amp;page=serials">Serijski brojevi računala</a><a href="pluginadmin.ashx?pin=meshmaster&amp;page=speedtest">Speedtest</a></div>
+<ul class="nav nav-tabs mmtabs" id="tabs">
+    <li class="nav-item"><a class="nav-link active" aria-current="page">Pokretanje na više računala</a></li>
+    <li class="nav-item"><a class="nav-link" href="pluginadmin.ashx?pin=meshmaster&amp;page=serials">Serijski brojevi računala</a></li>
+    <li class="nav-item"><a class="nav-link" href="pluginadmin.ashx?pin=meshmaster&amp;page=speedtest">Speedtest</a></li>
+</ul>
+<div class="page">
+<h2>Mesh Master</h2>
 
-<div class="sec">
-    <div class="row">
-        <label>Zadatak: <select id="task" onchange="taskChanged()"></select></label>
-    </div>
+<div class="tools style14">
+    <label>Zadatak <select id="task" class="form-select form-select-sm" onchange="taskChanged()"></select></label>
+    <input type="button" class="btn btn-primary btn-sm" value="Pokreni" onclick="startJob()" />
+    <label><input id="runOffline" type="checkbox" class="form-check-input" checked /> Offline računala obradi kad se spoje</label>
+    <span id="startMsg"></span>
+</div>
+<div class="opts">
     <div id="savedBox" style="display:none">
-        <div class="row"><label>Skripta: <select id="savedSel" onchange="savedChanged()"></select></label>
-            <label>Timeout (s): <input id="savedTimeout" type="number" value="120" min="5" max="3600" style="width:70px" /></label>
-            <span class="muted">skripte se učitavaju u sekciji „Spremljene skripte“ ispod</span></div>
-        <div class="row muted" id="savedDesc" style="white-space:pre-wrap"></div>
+        <div class="row2"><label>Skripta <select id="savedSel" class="form-select form-select-sm" onchange="savedChanged()"></select></label>
+            <label>Timeout (s) <input id="savedTimeout" type="number" class="form-control form-control-sm" value="120" min="5" max="3600" style="width:80px" /></label>
+            <span class="muted">skripte se učitavaju u dijelu „Spremljene skripte“ ispod</span></div>
+        <div class="row2 muted" id="savedDesc" style="white-space:pre-wrap"></div>
     </div>
     <div id="printersBox" style="display:none">
-        <div class="row"><label>SNMP community: <input id="community" type="text" value="public" size="14" /></label>
-            <label>Mreža: <input id="ranges" type="text" size="44" placeholder="prazno = lokalna mreža svakog računala (/24)" /></label></div>
-        <div class="row muted">Svako odabrano računalo skenira svoju mrežu, pa je dovoljno odabrati jedno računalo po lokaciji/mreži (npr. jednu grupu). Isti pisač koji vidi više računala u CSV-u je samo jednom.</div>
+        <div class="row2"><label>SNMP community <input id="community" type="text" class="form-control form-control-sm" value="public" size="14" /></label>
+            <label>Mreža <input id="ranges" type="text" class="form-control form-control-sm" size="44" placeholder="prazno = lokalna mreža svakog računala (/24)" /></label></div>
+        <div class="row2 muted">Svako odabrano računalo skenira svoju mrežu, pa je dovoljno odabrati jedno računalo po lokaciji/mreži (npr. jednu grupu). Isti pisač koji vidi više računala u CSV-u je samo jednom.</div>
     </div>
     <div id="customBox" style="display:none">
-        <div class="row"><label>Naziv posla: <input id="title" type="text" size="40" placeholder="npr. Popis instaliranog softvera" /></label>
-            <label>Timeout (s): <input id="timeout" type="number" value="120" min="5" max="3600" style="width:70px" /></label></div>
+        <div class="row2"><label>Naziv posla <input id="title" type="text" class="form-control form-control-sm" size="40" placeholder="npr. Popis instaliranog softvera" /></label>
+            <label>Timeout (s) <input id="timeout" type="number" class="form-control form-control-sm" value="120" min="5" max="3600" style="width:80px" /></label></div>
         <div class="grid">
-            <div>Windows: <select id="winShell"><option value="powershell">PowerShell</option><option value="cmd">cmd</option></select>
-                <textarea id="winScript" spellcheck="false" placeholder="Ostavite prazno ako se ne pokreće na Windowsima"></textarea>
+            <div><label>Windows <select id="winShell" class="form-select form-select-sm"><option value="powershell">PowerShell</option><option value="cmd">cmd</option></select></label>
+                <textarea id="winScript" class="form-control" spellcheck="false" placeholder="Ostavite prazno ako se ne pokreće na Windowsima"></textarea>
                 <a class="small" onclick="saveTyped('win')">spremi kao skriptu na server</a></div>
-            <div>Linux / macOS: <select id="unixShell"><option value="sh">sh</option><option value="bash">bash</option></select>
-                <textarea id="unixScript" spellcheck="false" placeholder="Ostavite prazno ako se ne pokreće na Linuxu/macOS-u"></textarea>
+            <div><label>Linux / macOS <select id="unixShell" class="form-select form-select-sm"><option value="sh">sh</option><option value="bash">bash</option></select></label>
+                <textarea id="unixScript" class="form-control" spellcheck="false" placeholder="Ostavite prazno ako se ne pokreće na Linuxu/macOS-u"></textarea>
                 <a class="small" onclick="saveTyped('unix')">spremi kao skriptu na server</a></div>
         </div>
     </div>
-    <div class="row"><b>Računala</b> &nbsp; Grupa: <select id="grp" onchange="renderPcs()"><option value="*">Sve grupe</option></select>
-        &nbsp; Traži: <input id="pcSearch" type="search" placeholder="ime računala" style="width:160px" oninput="renderPcs()" />
-        &nbsp; <a onclick="checkAll(true)">označi sve</a> · <a onclick="checkAll(false)">ništa</a> &nbsp; <span id="pcCount" class="muted"></span> <span id="osNote" class="warn"></span></div>
-    <div id="pcs" class="muted">Učitavam...</div>
-    <div class="row">
-        <label><input id="runOffline" type="checkbox" checked /> Offline računala obradi kad se spoje</label>
-        <input type="button" value="Pokreni" onclick="startJob()" /> <span id="startMsg"></span>
-    </div>
 </div>
 
-<div class="sec">
-    <b>Spremljene skripte</b> <span class="muted">(na serveru; pokreću se ovdje na više računala ili kod pojedinog računala: Plugins → Mesh Master)</span>
-    <div class="row"><input id="upFile" type="file" accept=".ps1,.bat,.cmd,.sh" onchange="upFileChanged()" />
-        <label>Naziv: <input id="upName" type="text" size="30" placeholder="iz imena datoteke" /></label>
-        <label>Opis: <input id="upDesc" type="text" size="50" placeholder="neobavezno" /></label>
-        <input type="button" value="Učitaj na server" onclick="uploadScript()" /> <span id="upMsg"></span></div>
-    <div class="row muted small">.ps1 = PowerShell, .bat / .cmd = cmd (Windows); .sh = sh, ili bash ako prvi red sadrži „bash“ (Linux / macOS). Najviše 1 MB. Skripta s istim nazivom zamjenjuje staru (uz potvrdu).</div>
-    <table id="scripts"></table>
+<h3>Računala</h3>
+<div class="row2">
+    <label>Grupa <select id="grp" class="form-select form-select-sm" onchange="renderPcs()"><option value="*">Sve grupe</option></select></label>
+    <label>Traži <input id="pcSearch" type="search" class="form-control form-control-sm" placeholder="ime računala" style="width:180px" oninput="renderPcs()" /></label>
+    <span><a onclick="checkAll(true)">označi sve</a> · <a onclick="checkAll(false)">ništa</a></span>
+    <span id="pcCount" class="muted"></span> <span id="osNote" class="warn"></span>
 </div>
+<div id="pcs" class="muted">Učitavam...</div>
 
-<div class="sec">
-    <b>Poslovi</b> <span class="muted">(rezultati se čuvaju na serveru, zadnjih 30 poslova)</span>
-    <table id="jobs"><tr><th>Pokrenut</th><th>Zadatak</th><th>Računala</th><th>Napredak</th><th>Stanje</th><th>Akcije</th></tr></table>
+<h3>Spremljene skripte <span class="muted">(na serveru; pokreću se ovdje na više računala ili kod pojedinog računala: Plugins → Mesh Master)</span></h3>
+<div class="row2"><input id="upFile" type="file" class="form-control form-control-sm" accept=".ps1,.bat,.cmd,.sh" onchange="upFileChanged()" />
+    <label>Naziv <input id="upName" type="text" class="form-control form-control-sm" size="30" placeholder="iz imena datoteke" /></label>
+    <label>Opis <input id="upDesc" type="text" class="form-control form-control-sm" size="34" placeholder="neobavezno" /></label>
+    <input type="button" class="btn btn-secondary btn-sm" value="Učitaj na server" onclick="uploadScript()" /> <span id="upMsg"></span></div>
+<div class="muted small">.ps1 = PowerShell, .bat / .cmd = cmd (Windows); .sh = sh, ili bash ako prvi red sadrži „bash“ (Linux / macOS). Najviše 1 MB. Skripta s istim nazivom zamjenjuje staru (uz potvrdu).</div>
+<table id="scripts" class="list"></table>
+
+<h3>Poslovi <span class="muted">(rezultati se čuvaju na serveru, zadnjih 30 poslova)</span></h3>
+<table id="jobs" class="list"><tr><th>Pokrenut</th><th>Zadatak</th><th>Računala</th><th>Napredak</th><th>Stanje</th><th>Akcije</th></tr></table>
+
+<div id="jobBox" style="display:none">
+    <h3><span id="jobTitle"></span></h3>
+    <div class="row2"><a id="jobCsv" class="btn btn-primary btn-sm">Preuzmi CSV</a>
+        <label>Prikaži <select id="filter" class="form-select form-select-sm" onchange="renderJob()"><option value="">Sve</option><option value="done">Gotovo</option><option value="error">Greška</option><option value="offline">Offline</option><option value="running">Izvršava se</option></select></label></div>
+    <table id="nodes" class="list"></table>
 </div>
-
-<div class="sec" id="jobBox" style="display:none">
-    <b id="jobTitle"></b> &nbsp; <a id="jobCsv">Preuzmi CSV</a>
-    <span class="muted"> · filtar: </span><select id="filter" onchange="renderJob()"><option value="">Svi</option><option value="done">Gotovo</option><option value="error">Greška</option><option value="offline">Offline</option><option value="running">Izvršava se</option></select>
-    <table id="nodes"></table>
 </div>
 
 <script>
@@ -112,6 +228,10 @@ var currentJob = null, currentJobData = null, pollTimer = null;
 var LABEL = { waiting: 'Čeka', running: 'Izvršava se', done: 'Gotovo', error: 'Greška', offline: 'Offline' };
 var pcs = [], checked = {}, scripts = [], openScript = null, editScript = null, scriptText = {};
 var OS_LABEL = { win: 'Windows', unix: 'Linux / macOS' };
+// the lists as MeshCentral's own (Bootstrap's table in the newer UI)
+(function () { var bs = document.documentElement.hasAttribute('data-bs-theme'), t = document.querySelectorAll('table.list'); for (var i = 0; i < t.length; i++) t[i].className = 'list' + (bs ? ' table table-hover bs' : ''); })();
+// Inside MeshCentral (iframe) the panel already shows the title
+try { if (window.top !== window) document.body.classList.add('framed'); } catch (ex) { }
 
 function esc(s) { if (s == null) return ''; return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
 function fmt(t) { return t ? new Date(t).toLocaleString('hr-HR') : ''; }
@@ -212,14 +332,14 @@ function renderScripts() {
     scripts.forEach(function (s) {
         var id = esc(s.id);
         if (editScript == s.id) {
-            h += '<tr class="sel"><td><input id="edName" type="text" size="28" value="' + esc(s.name) + '" /></td><td><textarea id="edDesc" style="height:50px">' + esc(s.desc || '') + '</textarea></td><td>' + esc(OS_LABEL[s.os]) + '<br />' + esc(s.shellLabel) + '</td><td>' + size(s.size) + '</td><td>' + esc(s.updatedBy || '') + '<br /><span class="muted">' + fmt(s.updated) + '</span></td>'
-                + '<td><input type="button" value="Spremi" onclick="saveEdit(\'' + id + '\')" /> <a onclick="editScript = null; renderScripts()">odustani</a> <span id="edMsg"></span></td></tr>';
+            h += '<tr class="sel"><td><input id="edName" type="text" class="form-control form-control-sm" size="28" value="' + esc(s.name) + '" /></td><td><textarea id="edDesc" class="form-control" style="height:50px">' + esc(s.desc || '') + '</textarea></td><td>' + esc(OS_LABEL[s.os]) + '<br />' + esc(s.shellLabel) + '</td><td>' + size(s.size) + '</td><td>' + esc(s.updatedBy || '') + '<br /><span class="muted">' + fmt(s.updated) + '</span></td>'
+                + '<td class="nw"><input type="button" class="btn btn-primary btn-sm" value="Spremi" onclick="saveEdit(\'' + id + '\')" /> <a onclick="editScript = null; renderScripts()">odustani</a> <span id="edMsg"></span></td></tr>';
             return;
         }
         h += '<tr' + (openScript == s.id ? ' class="sel"' : '') + '><td><b>' + esc(s.name) + '</b>' + (s.file ? '<br /><span class="muted small">' + esc(s.file) + '</span>' : '') + '</td><td class="desc">' + (s.desc ? esc(s.desc) : '<span class="muted">–</span>') + '</td>'
             + '<td>' + esc(OS_LABEL[s.os]) + '<br /><span class="muted">' + esc(s.shellLabel) + '</span></td><td>' + size(s.size) + '<br /><span class="muted small">' + s.lines + (s.lines % 10 == 1 && s.lines % 100 != 11 ? ' red' : (s.lines % 10 >= 2 && s.lines % 10 <= 4 && (s.lines % 100 < 12 || s.lines % 100 > 14)) ? ' retka' : ' redaka') + '</span></td>'
             + '<td>' + esc(s.updatedBy || '') + '<br /><span class="muted">' + fmt(s.updated) + '</span></td>'
-            + '<td><a onclick="runScript(\'' + id + '\')">Pokreni…</a> · <a onclick="toggleScript(\'' + id + '\')">' + (openScript == s.id ? 'Sakrij' : 'Pregledaj') + '</a> · <a href="' + BASE + '&api=scriptdl&id=' + encodeURIComponent(s.id) + '">Preuzmi</a> · <a onclick="editScript = \'' + id + '\'; renderScripts()">Uredi</a> · <a onclick="delScript(\'' + id + '\')">Obriši</a></td></tr>';
+            + '<td class="nw"><a onclick="runScript(\'' + id + '\')">Pokreni…</a> · <a onclick="toggleScript(\'' + id + '\')">' + (openScript == s.id ? 'Sakrij' : 'Pregledaj') + '</a> · <a href="' + BASE + '&api=scriptdl&id=' + encodeURIComponent(s.id) + '">Preuzmi</a> · <a onclick="editScript = \'' + id + '\'; renderScripts()">Uredi</a> · <a onclick="delScript(\'' + id + '\')">Obriši</a></td></tr>';
         if (openScript == s.id) h += '<tr><td colspan="6"><pre>' + (scriptText[s.id] != null ? esc(scriptText[s.id]) : 'Učitavam...') + '</pre></td></tr>';
     });
     document.getElementById('scripts').innerHTML = h;
@@ -234,7 +354,7 @@ function runScript(id) {
     document.getElementById('task').value = '_saved';
     document.getElementById('savedSel').value = id;
     taskChanged();
-    document.getElementById('task').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 function saveEdit(id) {
     var name = document.getElementById('edName').value.trim(), desc = document.getElementById('edDesc').value, m = document.getElementById('edMsg');
@@ -405,7 +525,7 @@ function renderJob() {
             else if (d.taskId == 'printers') res = printerSummary(n);
             else res = (n.exitCode != null ? '<span class="muted">izlazni kod ' + esc(n.exitCode) + '</span>' : '') + (n.stdout ? '<pre>' + esc(n.stdout) + '</pre>' : '') + (n.stderr ? '<details><summary>stderr</summary><pre>' + esc(n.stderr) + '</pre></details>' : '');
         } else if (n.error) res = '<span class="' + (n.status == 'error' ? 'err' : 'muted') + '">' + esc(n.error) + '</span>';
-        h += '<tr><td>' + esc(n.name) + ' <span title="' + (n.online ? 'Online' : 'Offline') + '" style="color:' + (n.online ? '#0a0' : '#bbb') + '">●</span><br /><span class="muted" style="font-size:11px">' + esc(n.os) + '</span></td><td>' + esc(n.mesh) + '</td>'
+        h += '<tr><td class="nw"><span title="' + (n.online ? 'Online' : 'Offline') + '" class="' + (n.online ? 'on' : 'off') + '">●</span> ' + esc(n.name) + '<br /><span class="muted small">' + esc(n.os) + '</span></td><td>' + esc(n.mesh) + '</td>'
             + '<td class="st-' + n.status + '">' + (LABEL[n.status] || n.status) + '</td><td>' + fmt(n.time) + '</td><td>' + res + '</td></tr>';
     }
     document.getElementById('nodes').innerHTML = h;
