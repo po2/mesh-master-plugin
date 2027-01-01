@@ -60,7 +60,7 @@ Ikona **Mesh Master** na dnu bočnog izbornika (odvojena razmakom, u oba MeshCen
 
 ## Speedtest (Windows)
 
-Tab **Speedtest** na stranici Mesh Master (samo site administratori): mjerenje brzine veze na odabranim Windows računalima svakih X minuta (5 – 60, u koracima od 5) kroz Y dana (najviše 30) i neprekidni ping. Testove izvršava samo računalo iz Task Schedulera (zadatak `MeshMaster Speedtest`, kao SYSTEM), pa mjerenja rade i kad MeshCentral server ili agent nisu dostupni. Rezultati se spremaju na računalu i po potrebi preuzimaju na server.
+Tab **Speedtest** na stranici Mesh Master (samo site administratori; izgleda kao MeshCentralove stranice i prati odabranu temu, svijetli/tamni način i vlastiti CSS): mjerenje brzine veze na odabranim Windows računalima svakih X minuta (5 – 60, u koracima od 5) kroz Y dana (najviše 30) i neprekidni ping. Testove izvršava samo računalo iz Task Schedulera (zadatak `MeshMaster Speedtest`, kao SYSTEM), pa mjerenja rade i kad MeshCentral server ili agent nisu dostupni. Rezultati se spremaju na računalu i po potrebi preuzimaju na server.
 
 ![Speedtest](docs/speedtest.png)
 

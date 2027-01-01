@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.16.1
+- **Speedtest** – novi izgled, kao MeshCentralove stranice i tab *Pokretanje na više računala*. Funkcije i tekstovi su ostali isti.
+  - Stranica preuzima MeshCentralove stilove, pa prati odabranu temu, svijetli/tamni način i vlastiti CSS, u novom i u klasičnom sučelju.
+  - Gumbi, izbornici i polja u MeshCentralovom stilu, i u redovima testova koji se dodaju. Tablice su kao popisi u MeshCentralu, bez okvira oko ćelija.
+  - Dijelovi *Novi speedtest*, *Računala sa speedtestom*, graf, *Ookla speedtest.exe* i *iperf3* imaju naslove umjesto sivih okvira; gumbi su u trakama kao u MeshCentralu.
+  - Grafovi (osi, mreža, tekst, oblačić s vrijednostima) prate boje teme, a *Preuzmi PNG* koristi pozadinu i boju teksta stranice.
+
 ## 0.16.0
 - **Pokretanje na više računala** – novi izgled, kao MeshCentralove stranice. Funkcije i tekstovi su ostali isti.
   - Stranica preuzima MeshCentralove stilove, pa prati odabranu temu, svijetli/tamni način i vlastiti CSS, u novom i u klasičnom sučelju.

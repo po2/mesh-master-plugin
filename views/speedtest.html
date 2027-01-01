@@ -3,87 +3,201 @@
 <head>
 <meta charset="utf-8" />
 <title>Mesh Master – Speedtest</title>
+<script>
+"use strict";
+// The look comes from the MeshCentral page around this one: its style sheets (including the selected theme and any
+// custom CSS), light/dark mode and background are copied here, and again whenever they change.
+(function () {
+    var p, doc;
+    try { p = window.parent; if ((p === window) || !p.document.getElementById('p43iframe')) return; doc = p.document; } catch (ex) { return; }
+    var root = document.documentElement, skip = /\/(ol|ol3-contextmenu|xterm|flatpickr|select2[^\/]*?)(\.min)?\.css/i;
+    var links = [], anchor = document.currentScript;
+
+    function background() {
+        var frame = p.document.getElementById('p43iframe');
+        root.style.setProperty('--page-color', p.getComputedStyle(frame).color);
+        for (var e = frame; e; e = e.parentElement) {
+            var c = p.getComputedStyle(e).backgroundColor;
+            if (c && (c !== 'transparent') && !/^rgba\(.*,\s*0\)$/.test(c)) { root.style.setProperty('--page-bg', c); return; }
+        }
+    }
+    function show() { root.style.visibility = ''; }
+    function loaded() { background(); if (links.every(function (l) { return l.done; })) show(); }
+    function sync() {
+        var mode = doc.documentElement.getAttribute('data-bs-theme');
+        if (mode) root.setAttribute('data-bs-theme', mode); else root.removeAttribute('data-bs-theme');
+        if (document.body) document.body.classList.toggle('night', doc.body.classList.contains('night'));
+        var from = [].filter.call(doc.querySelectorAll('link[rel~="stylesheet"]'), function (l) { return l.href && !skip.test(l.href); });
+        while (links.length > from.length) links.pop().remove();
+        from.forEach(function (l, i) {
+            var mine = links[i];
+            if (!mine) {
+                mine = links[i] = document.createElement('link');
+                mine.rel = 'stylesheet';
+                mine.onload = mine.onerror = function () { mine.done = true; loaded(); };
+                anchor.parentNode.insertBefore(mine, anchor);   // before this page's own <style>
+            }
+            if (mine.href !== l.href) { mine.done = false; mine.href = l.href; }
+        });
+        background();
+    }
+
+    // MeshCentral makes the panel's frame lower than the space there is: use all of it, down to the footer or the
+    // bottom of the window. Never more than that, so MeshCentral's page does not get a scroll bar of its own.
+    var frame = doc.getElementById('p43iframe'), own = null, fitted = null;
+    function fit() {
+        var s = frame.style, html = doc.documentElement;
+        if (s.height !== fitted) own = { height: s.height, maxHeight: s.maxHeight };      // (re)set by MeshCentral
+        if (!frame.offsetParent) return;        // panel not shown
+        var top = frame.getBoundingClientRect().top;
+        s.display = 'block';        // inline, it would leave a few pixels below for text
+        s.maxHeight = 'none';
+        // down to the bottom of the window first, then only as far as the layout around it has room
+        s.height = Math.max(html.clientHeight - top, 0) + 'px';
+        var bottom = html.clientHeight;
+        ['column_l', 'footer'].forEach(function (id) {
+            var e = doc.getElementById(id), r = (e && e.offsetHeight) ? e.getBoundingClientRect() : null;
+            if (r) bottom = Math.min(bottom, (id === 'footer') ? r.top : r.bottom);
+        });
+        var h = Math.floor(bottom - top - 4);
+        s.height = Math.max(h, 0) + 'px';
+        h -= Math.max(html.scrollHeight - html.clientHeight, 0);       // what is below the frame has to fit too
+        if (h >= 150) { s.height = h + 'px'; fitted = s.height; }
+        else { s.height = own.height; s.maxHeight = own.maxHeight; fitted = null; }      // very low window
+        styles.takeRecords();       // these changes are ours
+    }
+    var sizes = new p.ResizeObserver(fit), styles = new p.MutationObserver(fit);
+    [doc.getElementById('p43'), doc.getElementById('column_l'), doc.getElementById('footer')].forEach(function (e) { if (e) sizes.observe(e); });
+    styles.observe(frame, { attributes: true, attributeFilter: ['style'] });
+    p.addEventListener('resize', fit);
+    fit();
+
+    root.style.visibility = 'hidden';       // no flash of the unstyled page
+    setTimeout(show, 1500);
+    sync();
+    document.addEventListener('DOMContentLoaded', sync);
+    var watch = new p.MutationObserver(sync);
+    watch.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-bs-theme'] });
+    watch.observe(doc.body, { attributes: true, attributeFilter: ['class', 'style'] });
+    watch.observe(doc.head, { childList: true, subtree: true, attributes: true, attributeFilter: ['href'] });
+    doc.addEventListener('load', background, true);     // the page's own style sheet arrived after the copy here
+    window.addEventListener('pagehide', function () {
+        watch.disconnect(); sizes.disconnect(); styles.disconnect();
+        doc.removeEventListener('load', background, true);
+        p.removeEventListener('resize', fit);
+        // another plugin's page gets the frame as MeshCentral made it
+        if (own && (frame.style.height === fitted)) { frame.style.height = own.height; frame.style.maxHeight = own.maxHeight; frame.style.display = ''; }
+    });
+})();
+</script>
 <style>
-    body { font-family: Arial, Helvetica, sans-serif; font-size: 13px; margin: 8px; color: #222; background: #fff; }
-    .sec { border: 1px solid #bbb; border-radius: 4px; padding: 10px; margin-bottom: 12px; }
-    .sec > b:first-child { font-size: 14px; }
-    label { margin-right: 12px; }
-    table { border-collapse: collapse; width: 100%; margin: 6px 0; }
-    th, td { border: 1px solid #ccc; padding: 4px 6px; text-align: left; vertical-align: top; }
-    th { background: #eee; }
-    .muted { color: #777; }
-    .err { color: #c00; }
-    .ok { color: #070; }
-    .warn { color: #a60; }
-    .run { color: #06c; }
-    .on { color: #090; }
-    .off { color: #aaa; }
-    .row { margin: 6px 0; }
-    a { color: #036; cursor: pointer; }
-    button, input[type=button] { cursor: pointer; }
-    tr.sel { background: #fff8d0; }
-    /* Mesh Master's tabs, in the shape of MeshCentral's (this page does not take MeshCentral's style sheets yet) */
-    .mmtabs { display: flex; flex-wrap: wrap; list-style: none; margin: 0 0 12px; padding: 0 4px; border-bottom: 1px solid #dee2e6; }
-    .mmtabs a { display: block; padding: 7px 14px; margin-bottom: -1px; border: 1px solid transparent; border-radius: 6px 6px 0 0; color: inherit; text-decoration: none; }
-    .mmtabs a:hover { border-color: #e9ecef #e9ecef #dee2e6; }
-    .mmtabs a.active { background: #fff; border-color: #dee2e6 #dee2e6 #fff; cursor: default; }
-    #pcs { max-height: 190px; overflow: auto; border: 1px solid #ccc; padding: 4px 6px; margin: 4px 0; columns: 3 240px; }
+    /* Only the layout and what MeshCentral's style sheets do not have: the look comes from MeshCentral (theme, dark mode) */
+    html, body { height: 100%; }
+    body { margin: 0; overflow: auto; background: var(--page-bg, #fff) !important; font-size: 13px; }
+    html:not([data-bs-theme]) body { color: var(--page-color, #222); }     /* classic UI */
+    body:not(.framed) { padding: 8px; box-sizing: border-box; font-family: Arial, Helvetica, sans-serif; }
+    .page { padding: 0 4px 16px; }
+    h2 { font-size: 20px; margin: 4px 0 10px; }
+    .framed h2 { display: none; }
+    h3 { font-size: 15px; font-weight: bold; margin: 18px 0 6px; }
+    h3 .muted { font-weight: normal; font-size: 12px; }
+    h3:first-child { margin-top: 4px; }
+    /* Mesh Master's tabs: Bootstrap's in the newer UI, the same shape drawn here in the classic one */
+    .mmtabs { display: flex; flex-wrap: wrap; list-style: none; margin: 0 0 10px; padding: 0 4px; font-size: 13px; }
+    .mmtabs a { cursor: pointer; }
+    html:not([data-bs-theme]) .mmtabs { border-bottom: 1px solid rgba(128, 128, 128, .5); }
+    html:not([data-bs-theme]) .mmtabs a { display: block; padding: 6px 14px; margin-bottom: -1px; border: 1px solid transparent; border-radius: 4px 4px 0 0; color: inherit; text-decoration: none; }
+    html:not([data-bs-theme]) .mmtabs a.active { border-color: rgba(128, 128, 128, .5) rgba(128, 128, 128, .5) var(--page-bg, #fff); background: var(--page-bg, #fff); font-weight: bold; }
+    .style14.tools { height: auto; width: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px; margin: 8px 0; }
+    .line { margin: 6px 0; }
+    label { margin: 0 10px 0 0; }
+    /* MeshCentral's fields, small and in the line of text */
+    select.form-select, input.form-control { width: auto; max-width: 100%; display: inline-block; vertical-align: middle; min-height: 0; padding-top: 2px; padding-bottom: 2px; }
+    select.form-select { padding-right: 28px; }
+    input[type=file].form-control { padding: 0; }
+    input[type=checkbox].form-check-input { margin-top: 0; vertical-align: middle; }
+    .btn-sm { vertical-align: middle; }
+    #pcs { max-height: 190px; overflow: auto; border: 1px solid rgba(128, 128, 128, .5); border-radius: 4px; padding: 4px 8px; margin: 4px 0; columns: 3 240px; }
     #pcs label { display: block; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    #tests td { vertical-align: middle; }
+    /* tables as MeshCentral's own lists */
+    table { border-collapse: separate; border-spacing: 0; width: 100%; margin: 6px 0; color: inherit; }
+    th, td { text-align: left; vertical-align: top; padding: 4px 6px; border-bottom: 1px solid rgba(128, 128, 128, .35); }
+    th { font-weight: bold; white-space: nowrap; }
+    html:not([data-bs-theme]) th { color: gray; }
+    #list tr:hover > td { background: rgba(128, 128, 128, .1); }
+    tr.sel > td { background: rgba(255, 193, 7, .22) !important; }
+    #tests { width: auto; }
+    #tests td { vertical-align: middle; border-bottom: none; padding: 3px 14px 3px 0; }
+    #list td:first-child { white-space: nowrap; }
     #tests input[type=text] { width: 260px; }
     .test { white-space: nowrap; }
+    code { color: inherit; }
+    /* action links have no address: as links anyway (Bootstrap shows such links as plain text) */
+    body a:not([href]):not([class]), body a[id]:not([class]) { color: rgba(var(--bs-link-color-rgb, 0, 51, 102), 1); text-decoration: underline; cursor: pointer; }
+    .muted { opacity: .65; }
+    .err { color: #dc3545; }
+    .ok { color: #198754; }
+    .warn { color: #d08000; }
+    .run { color: #0d6efd; }
+    .on { color: #198754; }
+    .off { color: #999; }
     .chart { position: relative; margin: 6px 0 14px; }
     .chart svg { display: block; width: 100%; }
     .chart .hit { cursor: crosshair; }
     #zoomInfo { margin-left: 8px; }
-    .tip { position: absolute; pointer-events: none; background: rgba(255,255,255,.96); border: 1px solid #999; border-radius: 3px; padding: 4px 6px; font-size: 12px; white-space: nowrap; display: none; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+    .tip { position: absolute; pointer-events: none; background: var(--page-bg, #fff); color: inherit; border: 1px solid rgba(128, 128, 128, .6); border-radius: 3px; padding: 4px 6px; font-size: 12px; white-space: nowrap; display: none; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
     .legend span { display: inline-block; margin-right: 14px; white-space: nowrap; }
     .legend i { display: inline-block; width: 18px; height: 0; border-top: 3px solid; vertical-align: middle; margin-right: 4px; }
     #traceBox table td, #traceBox table th { padding: 3px 6px; }
     #traceBox tr.trRow { cursor: pointer; }
-    #traceBox tr.trRow:hover { background: #f3f6fa; }
-    #traceBox tr.open { background: #fff8d0; }
-    #traceBox td.hops { background: #fafafa; padding: 6px 10px; }
+    #traceBox tr.trRow:hover > td { background: rgba(128, 128, 128, .1); }
+    #traceBox tr.open > td { background: rgba(255, 193, 7, .22); }
+    #traceBox td.hops { background: rgba(128, 128, 128, .07); padding: 6px 10px; }
     #traceBox td.hops table { width: auto; min-width: 60%; }
-    #traceBox tr.lastOk td { background: #e4f4e4; font-weight: bold; }
-    #traceBox tr.dead td { color: #999; }
-    #traceBox .diff { color: #a60; font-weight: bold; }
+    #traceBox tr.lastOk td { background: rgba(25, 135, 84, .18); font-weight: bold; }
+    #traceBox tr.dead td { opacity: .55; }
+    #traceBox .diff { color: #d08000; font-weight: bold; }
 </style>
 </head>
 <body>
-<ul class="mmtabs">
-    <li><a href="pluginadmin.ashx?pin=meshmaster">Pokretanje na više računala</a></li>
-    <li><a href="pluginadmin.ashx?pin=meshmaster&amp;page=serials">Serijski brojevi računala</a></li>
-    <li><a class="active" aria-current="page">Speedtest</a></li>
+<ul class="nav nav-tabs mmtabs" id="tabs">
+    <li class="nav-item"><a class="nav-link" href="pluginadmin.ashx?pin=meshmaster">Pokretanje na više računala</a></li>
+    <li class="nav-item"><a class="nav-link" href="pluginadmin.ashx?pin=meshmaster&amp;page=serials">Serijski brojevi računala</a></li>
+    <li class="nav-item"><a class="nav-link active" aria-current="page">Speedtest</a></li>
 </ul>
+<div class="page">
+<h2>Mesh Master</h2>
 
-<div class="sec">
-    <b>Novi speedtest</b> <span class="muted">(samo Windows računala; testovi se izvršavaju na samom računalu iz Task Schedulera i rezultati se spremaju na njemu)</span>
-    <div class="row">Grupa: <select id="grp" onchange="renderPcs()"><option value="*">Sve grupe</option></select>
-        &nbsp; Traži: <input id="pcSearch" type="search" placeholder="ime računala" style="width:160px" oninput="renderPcs()" />
+<div class="part">
+    <h3>Novi speedtest <span class="muted">(samo Windows računala; testovi se izvršavaju na samom računalu iz Task Schedulera i rezultati se spremaju na njemu)</span></h3>
+    <div class="line">Grupa <select id="grp" onchange="renderPcs()"><option value="*">Sve grupe</option></select>
+        &nbsp; Traži <input id="pcSearch" type="search" placeholder="ime računala" style="width:160px" oninput="renderPcs()" />
         &nbsp; <a onclick="checkAll(true)">označi sve</a> · <a onclick="checkAll(false)">ništa</a> &nbsp; <span id="pcCount" class="muted"></span></div>
     <div id="pcs" class="muted">Učitavam...</div>
 
     <table id="tests"></table>
-    <div class="row"><input type="button" value="+ Dodaj test" onclick="addTest()" /></div>
-    <div class="row"><label>Adresa MeshCentral servera (za test „Mesh server“ i preuzimanje speedtest.exe): <input id="meshUrl" type="text" size="50" oninput="meshUrlState.call(this)" /></label>
-        <input type="button" value="Spremi" onclick="saveMeshUrl()" /> <span id="meshUrlMsg"></span>
+    <div class="line"><input type="button" class="btn btn-secondary btn-sm" value="+ Dodaj test" onclick="addTest()" /></div>
+    <div class="line"><label>Adresa MeshCentral servera (za test „Mesh server“ i preuzimanje speedtest.exe): <input id="meshUrl" type="text" size="50" oninput="meshUrlState.call(this)" /></label>
+        <input type="button" class="btn btn-secondary btn-sm" value="Spremi" onclick="saveMeshUrl()" /> <span id="meshUrlMsg"></span>
         <div class="muted" id="meshUrlState"></div></div>
-    <div class="row muted" id="estimate"></div>
-    <div class="row"><input type="button" value="Pokreni na odabranim računalima" onclick="schedule()" /> <span id="msg"></span></div>
+    <div class="line muted" id="estimate"></div>
+    <div class="tools style14"><input type="button" class="btn btn-primary btn-sm" value="Pokreni na odabranim računalima" onclick="schedule()" /> <span id="msg"></span></div>
 </div>
 
-<div class="sec">
-    <b>Računala sa speedtestom</b> &nbsp; <a onclick="refreshAll()">Osvježi rezultate (sva online računala)</a> · CSV svih računala: <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;id=all">brzina</a>, <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;kind=ping&amp;id=all">ping po minuti</a>, <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;kind=outages&amp;id=all">prekidi</a>, <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;kind=trace&amp;id=all">traceroute</a> <span id="msg2"></span>
-    <div class="row">Traži: <input id="listSearch" type="search" placeholder="ime računala" style="width:160px" oninput="filterList()" /> <span id="listCount" class="muted"></span></div>
+<div class="part">
+    <h3>Računala sa speedtestom</h3>
+    <div class="tools style14"><input type="button" class="btn btn-secondary btn-sm" value="Osvježi rezultate (sva online računala)" onclick="refreshAll()" />
+    <label>Traži <input id="listSearch" type="search" placeholder="ime računala" style="width:180px" oninput="filterList()" /></label> <span id="listCount" class="muted"></span>
+    <span style="margin-left:auto">CSV svih računala: <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;id=all">brzina</a>, <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;kind=ping&amp;id=all">ping po minuti</a>, <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;kind=outages&amp;id=all">prekidi</a>, <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;kind=trace&amp;id=all">traceroute</a></span> <span id="msg2"></span></div>
     <table id="list"></table>
 </div>
 
-<div class="sec" id="graphBox" style="display:none">
-    <b id="gTitle"></b> &nbsp;
-    <select id="range" onchange="graph.zoom = null; drawGraph()"><option value="15">zadnjih 15 min</option><option value="30">zadnjih 30 min</option><option value="60">zadnji 1 sat</option><option value="180">zadnja 3 sata</option><option value="360">zadnjih 6 sati</option><option value="720">zadnjih 12 sati</option><option value="1440">zadnja 24 sata</option><option value="4320">zadnja 3 dana</option><option value="10080" selected>zadnjih 7 dana</option><option value="21600">zadnjih 15 dana</option><option value="43200">zadnjih 30 dana</option><option value="0">sve</option></select>
+<div class="part" id="graphBox" style="display:none">
+    <h3 id="gTitle"></h3>
+    <div class="tools style14"><select id="range" onchange="graph.zoom = null; drawGraph()"><option value="15">zadnjih 15 min</option><option value="30">zadnjih 30 min</option><option value="60">zadnji 1 sat</option><option value="180">zadnja 3 sata</option><option value="360">zadnjih 6 sati</option><option value="720">zadnjih 12 sati</option><option value="1440">zadnja 24 sata</option><option value="4320">zadnja 3 dana</option><option value="10080" selected>zadnjih 7 dana</option><option value="21600">zadnjih 15 dana</option><option value="43200">zadnjih 30 dana</option><option value="0">sve</option></select>
     <span id="zoomInfo"></span>
-    &nbsp; <input type="button" value="Preuzmi PNG" onclick="savePng()" /> &nbsp; CSV: <a id="gCsv">brzina</a>, <a id="gCsvP">ping</a>, <a id="gCsvO">prekidi</a>, <a id="gCsvT">traceroute</a> · <a onclick="closeGraph()">zatvori</a>
+    <input type="button" class="btn btn-primary btn-sm" value="Preuzmi PNG" onclick="savePng()" /> <span>CSV: <a id="gCsv">brzina</a>, <a id="gCsvP">ping</a>, <a id="gCsvO">prekidi</a>, <a id="gCsvT">traceroute</a></span>
+    <input type="button" class="btn btn-secondary btn-sm" style="margin-left:auto" value="Zatvori" onclick="closeGraph()" /></div>
     <div class="muted" style="font-size:12px">Povucite mišem preko grafa za prikaz samo tog razdoblja (dvoklik vraća cijeli raspon).</div>
     <div class="legend" id="legend"></div>
     <div id="pingSummary"></div>
@@ -95,16 +209,17 @@
     <div id="gNote" class="muted"></div>
 </div>
 
-<div class="sec">
-    <b>Ookla speedtest.exe</b> <span id="tool" class="muted"></span>
-    <div class="row muted">Za test „Ookla speedtest.net“ računalo prvo pokuša instalirati Ookla Speedtest CLI preko wingeta. Ako to ne uspije, preuzima ga s MeshCentral servera: preuzmite „Speedtest CLI“ za Windows (.zip) sa stranice speedtest.net/apps/cli i učitajte ga ovdje (može .zip ili speedtest.exe). Ookla CLI se koristi prema Ooklinim uvjetima korištenja.</div>
-    <div class="row"><input id="toolFile" type="file" accept=".zip,.exe" /> <input type="button" value="Učitaj na server" onclick="uploadTool()" /> <span id="toolMsg"></span></div>
+<div class="part">
+    <h3>Ookla speedtest.exe <span id="tool" class="muted"></span></h3>
+    <div class="line muted">Za test „Ookla speedtest.net“ računalo prvo pokuša instalirati Ookla Speedtest CLI preko wingeta. Ako to ne uspije, preuzima ga s MeshCentral servera: preuzmite „Speedtest CLI“ za Windows (.zip) sa stranice speedtest.net/apps/cli i učitajte ga ovdje (može .zip ili speedtest.exe). Ookla CLI se koristi prema Ooklinim uvjetima korištenja.</div>
+    <div class="line"><input id="toolFile" type="file" accept=".zip,.exe" /> <input type="button" class="btn btn-secondary btn-sm" value="Učitaj na server" onclick="uploadTool()" /> <span id="toolMsg"></span></div>
 </div>
 
-<div class="sec">
-    <b>iperf3</b> <span id="iperfTool" class="muted"></span>
-    <div class="row muted">Za test „iperf3“ treba vaš iperf3 server (npr. na Linuxu: <code>iperf3 -s</code>, zadani port 5201; server odjednom radi samo jedno mjerenje, pa računalo kod zauzetog servera pokuša ponovno). Računalo iperf3 klijent prvo pokuša instalirati preko wingeta (paket ar51an.iPerf3), a ako to ne uspije, preuzima ga s MeshCentral servera: učitajte ovdje .zip s iperf3.exe i pripadnim DLL datotekama (npr. s github.com/ar51an/iperf3-win-builds) ili samo iperf3.exe.</div>
-    <div class="row"><input id="iperfFile" type="file" accept=".zip,.exe" /> <input type="button" value="Učitaj na server" onclick="uploadTool('iperf')" /> <span id="iperfMsg"></span></div>
+<div class="part">
+    <h3>iperf3 <span id="iperfTool" class="muted"></span></h3>
+    <div class="line muted">Za test „iperf3“ treba vaš iperf3 server (npr. na Linuxu: <code>iperf3 -s</code>, zadani port 5201; server odjednom radi samo jedno mjerenje, pa računalo kod zauzetog servera pokuša ponovno). Računalo iperf3 klijent prvo pokuša instalirati preko wingeta (paket ar51an.iPerf3), a ako to ne uspije, preuzima ga s MeshCentral servera: učitajte ovdje .zip s iperf3.exe i pripadnim DLL datotekama (npr. s github.com/ar51an/iperf3-win-builds) ili samo iperf3.exe.</div>
+    <div class="line"><input id="iperfFile" type="file" accept=".zip,.exe" /> <input type="button" class="btn btn-secondary btn-sm" value="Učitaj na server" onclick="uploadTool('iperf')" /> <span id="iperfMsg"></span></div>
+</div>
 </div>
 
 <script>
@@ -113,6 +228,21 @@ function panelTitle() { try { if (window.top !== window) { var t = window.top.do
 panelTitle();
 try { window.sessionStorage.setItem('meshmasterTab', 'speedtest'); } catch (ex) { }
 var BASE = 'pluginadmin.ashx?pin=meshmaster';
+// Inside MeshCentral (iframe) the panel already shows the title
+try { if (window.top !== window) document.body.classList.add('framed'); } catch (ex) { }
+// MeshCentral's look for the fields and buttons, also those the page adds later
+function mmStyle(root) {
+    var el = root.querySelectorAll ? root.querySelectorAll('select, input, textarea') : [];
+    for (var i = 0; i < el.length; i++) {
+        var e = el[i], t = (e.type || '').toLowerCase();
+        if (e.tagName == 'SELECT') e.classList.add('form-select', 'form-select-sm');
+        else if (t == 'checkbox' || t == 'radio') e.classList.add('form-check-input');
+        else if (t == 'button' || t == 'submit') { if (!/\bbtn\b/.test(e.className)) e.classList.add('btn', 'btn-secondary', 'btn-sm'); }
+        else e.classList.add('form-control', 'form-control-sm');
+    }
+}
+mmStyle(document.body);
+new MutationObserver(function (ms) { ms.forEach(function (m) { m.addedNodes.forEach(function (n) { if (n.nodeType == 1) mmStyle(n.parentNode || n); }); }); }).observe(document.body, { childList: true, subtree: true });
 var pcs = [], checked = {}, data = { nodes: [] }, graph = null, pollTimer = null;
 var COLORS = ['#1f6fb4', '#2ca02c', '#9467bd', '#ff7f0e', '#8c564b', '#17becf', '#e377c2', '#7f7f7f', '#bcbd22', '#0b3d6b'];
 var TYPES = [['ookla', 'Ookla speedtest.net'], ['mesh', 'Mesh server'], ['ping', 'Ping'], ['httpdown', 'HTTP download'], ['httpup', 'HTTP upload'], ['iperf', 'iperf3'], ['oracle', 'Oracle (listener)'], ['trace', 'Traceroute']];
@@ -197,7 +327,7 @@ function sizes(list, sel) { return list.map(function (s) { return '<option value
 function testType(id) {
     var tr = document.getElementById(id), t = tr.querySelector('.type').value, h = '';
     switch (t) {
-        case 'ookla': h = 'ID servera: <input class="serverId" type="text" style="width:80px" placeholder="automatski" /> <span class="muted">prazno = najbliži server</span>'; break;
+        case 'ookla': h = 'ID servera: <input class="serverId" type="text" style="width:110px" placeholder="automatski" /> <span class="muted">prazno = najbliži server</span>'; break;
         case 'mesh': h = 'veličina: <select class="size" onchange="estimate()">' + sizes([1, 5, 10, 25], 10) + '</select> <span class="muted">download + upload prema MeshCentral serveru</span>'; break;
         case 'ping': h = 'adresa: <input class="target" type="text" style="width:160px" value="8.8.8.8" /> <span class="muted">prekid = 3 ili više izgubljenih pingova zaredom</span>'
             + ' &nbsp;<label title="Na početku prekida pa svakih 5 min dok traje: do kojeg skoka veza radi"><input class="pTrace" type="checkbox" checked /> traceroute pri prekidu</label>'; break;
@@ -700,25 +830,25 @@ function chart(elId, title, lines, fails, bands, tmin, tmax, unit, H, minMax) {
     if (avgs.length > 20) { avgs.sort(function (a, b) { return a - b; }); var cap = Math.max(avgs[Math.floor(avgs.length * 0.99)] * 3, plain); if (cap > 0 && cap < vmax) vmax = cap; }
     vmax = niceMax(vmax * 1.05);
     var X = function (t) { return L + (t - tmin) / (tmax - tmin) * pw; }, Y = function (v) { return T + ph - Math.min(v, vmax) / vmax * ph; };
-    var s = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" style="font-size:11px;font-family:Arial">';
-    s += '<text x="' + L + '" y="14" font-weight="bold" fill="#333">' + esc(title) + '</text>';
+    var s = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" style="font-size:11px;font-family:Arial;color:' + textColor() + '">';
+    s += '<text x="' + L + '" y="14" font-weight="bold" fill="currentColor">' + esc(title) + '</text>';
     for (var i = 0; i <= 4; i++) {
         var v = vmax * i / 4, y = Y(v);
-        s += '<line x1="' + L + '" x2="' + (L + pw) + '" y1="' + y + '" y2="' + y + '" stroke="#e3e3e3" />';
-        s += '<text x="' + (L - 4) + '" y="' + (y + 4) + '" text-anchor="end" fill="#666">' + (Math.round(v * 10) / 10).toLocaleString('hr-HR') + '</text>';
+        s += '<line x1="' + L + '" x2="' + (L + pw) + '" y1="' + y + '" y2="' + y + '" stroke="currentColor" stroke-opacity="0.15" />';
+        s += '<text x="' + (L - 4) + '" y="' + (y + 4) + '" text-anchor="end" fill="currentColor" fill-opacity="0.7">' + (Math.round(v * 10) / 10).toLocaleString('hr-HR') + '</text>';
     }
     var span = tmax - tmin, nt = Math.max(2, Math.floor(pw / 110));
     for (var k = 0; k <= nt; k++) {
         var t = tmin + span * k / nt, x = X(t);
-        s += '<line x1="' + x + '" x2="' + x + '" y1="' + T + '" y2="' + (T + ph) + '" stroke="#f0f0f0" />';
-        s += '<text x="' + x + '" y="' + (H - 8) + '" text-anchor="' + (k == 0 ? 'start' : k == nt ? 'end' : 'middle') + '" fill="#666">' + tLabel(t, span) + '</text>';
+        s += '<line x1="' + x + '" x2="' + x + '" y1="' + T + '" y2="' + (T + ph) + '" stroke="currentColor" stroke-opacity="0.08" />';
+        s += '<text x="' + x + '" y="' + (H - 8) + '" text-anchor="' + (k == 0 ? 'start' : k == nt ? 'end' : 'middle') + '" fill="currentColor" fill-opacity="0.7">' + tLabel(t, span) + '</text>';
     }
     bands.forEach(function (b) {
         if (b.to < tmin || b.from > tmax) return;
         var x1 = X(Math.max(b.from, tmin)), x2 = X(Math.min(b.to, tmax));
         s += '<rect x="' + x1.toFixed(1) + '" y="' + T + '" width="' + Math.max(2, x2 - x1).toFixed(1) + '" height="' + ph + '" fill="rgba(214,39,40,.22)" />';
     });
-    s += '<rect x="' + L + '" y="' + T + '" width="' + pw + '" height="' + ph + '" fill="none" stroke="#bbb" />';
+    s += '<rect x="' + L + '" y="' + T + '" width="' + pw + '" height="' + ph + '" fill="none" stroke="currentColor" stroke-opacity="0.35" />';
     lines.forEach(function (l) {
         var gap = l.s.interval * 60000 * 2.5;
         if (l.bar) {
@@ -745,7 +875,7 @@ function chart(elId, title, lines, fails, bands, tmin, tmax, unit, H, minMax) {
     });
     fails.forEach(function (f) { s += '<rect x="' + (X(f.t) - 1.5).toFixed(1) + '" y="' + (T + ph - 10) + '" width="3" height="10" fill="#d62728" />'; });
     s += '<rect class="selrect" x="0" y="' + T + '" width="0" height="' + ph + '" fill="rgba(31,111,180,.15)" stroke="#1f6fb4" stroke-width="1" style="display:none" />';
-    s += '<line class="cursor" x1="0" x2="0" y1="' + T + '" y2="' + (T + ph) + '" stroke="#888" stroke-dasharray="3 3" style="display:none" />';
+    s += '<line class="cursor" x1="0" x2="0" y1="' + T + '" y2="' + (T + ph) + '" stroke="currentColor" stroke-opacity="0.5" stroke-dasharray="3 3" style="display:none" />';
     s += '<rect class="hit" x="' + L + '" y="' + T + '" width="' + pw + '" height="' + ph + '" fill="transparent" /></svg><div class="tip"></div>';
     el.innerHTML = s;
     var svg = el.querySelector('svg'), tip = el.querySelector('.tip'), cur = el.querySelector('.cursor');
@@ -881,12 +1011,12 @@ function savePng() {
     var HEAD = 34, W = box.clientWidth, H = Math.ceil(bottom - top0) + HEAD + 10, k = 2;
     var cv = document.createElement('canvas'); cv.width = W * k; cv.height = H * k;
     var ctx = cv.getContext('2d'); ctx.scale(k, k);
-    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = '#222'; ctx.font = 'bold 15px Arial'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = pageBg(); ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = textColor(); ctx.font = 'bold 15px Arial'; ctx.textBaseline = 'middle';
     var title = graph.d.name + ' · ' + period(graph.tmin, graph.tmax);
     ctx.fillText(title, 10, 16);
-    ctx.font = '11px Arial'; ctx.fillStyle = '#888'; ctx.textAlign = 'right';
-    ctx.fillText('Mesh Master speedtest · ' + new Date().toLocaleString('hr-HR'), W - 10, 16); ctx.textAlign = 'left';
+    ctx.font = '11px Arial'; ctx.fillStyle = textColor(); ctx.globalAlpha = 0.6; ctx.textAlign = 'right';
+    ctx.fillText('Mesh Master speedtest · ' + new Date().toLocaleString('hr-HR'), W - 10, 16); ctx.textAlign = 'left'; ctx.globalAlpha = 1;
     var off = function (r) { return { x: r.left - left0 + 10, y: r.top - top0 + HEAD, w: r.width, h: r.height }; };
     // boxes: table cells (background and border) and legend swatches
     visible.forEach(function (el) {
@@ -908,6 +1038,7 @@ function savePng() {
         var cs = getComputedStyle(n.parentNode);
         ctx.font = cs.fontStyle + ' ' + cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
         ctx.fillStyle = cs.color;
+        ctx.globalAlpha = n.parentNode.closest('.muted, tr.dead') ? 0.65 : 1;   // grey text is drawn with opacity
         var rg = document.createRange(); rg.selectNodeContents(n);
         var rects = rg.getClientRects();
         if (rects.length == 1) { var r1 = off(rects[0]); ctx.fillText(n.nodeValue.replace(/\s+/g, ' ').trim(), r1.x, r1.y + r1.h / 2); continue; }
@@ -918,6 +1049,7 @@ function savePng() {
             var r2 = off(wr.getBoundingClientRect()); ctx.fillText(m[0], r2.x, r2.y + r2.h / 2);
         }
     }
+    ctx.globalAlpha = 1;
     // the charts (SVG without cursor, selection and mouse area)
     var svgs = [];
     visible.forEach(function (el) { el.querySelectorAll('svg').forEach(function (x) { svgs.push(x); }); });
@@ -940,6 +1072,9 @@ function savePng() {
         img.src = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(c)], { type: 'image/svg+xml' }));
     });
 }
+// the page's text and background colours (theme, dark mode)
+function textColor() { return getComputedStyle(document.body).color || '#222'; }
+function pageBg() { var c = getComputedStyle(document.body).backgroundColor; return (!c || c == 'transparent' || /rgba\(.*,\s*0\)$/.test(c)) ? '#fff' : c; }
 function fileTime(t, sameDayAs) {
     var d = new Date(t), p = function (v) { return ('0' + v).slice(-2); };
     var hm = p(d.getHours()) + p(d.getMinutes());
