@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.17.0
+- **Speedtest** – nova organizacija stranice, s manje skrolanja. Funkcije i tekstovi su ostali isti.
+  - Podkartice **Računala** (otvara se prva), **Novi speedtest** i **Postavke**.
+  - *Računala*: traka s gumbima *Novi speedtest* i *Osvježi rezultate*, pretragom i CSV-om svih računala ostaje na mjestu, a pomiče se samo tablica (naslovi stupaca ostaju vidljivi). Stupac *Testovi* prikazuje samo vrstu i interval testa; puni opis i datumi su u oblačiću kad pokazivač miša stoji na testu, a ✕ zaustavlja test. Akcije su *Graf*, *Osvježi*, *Zaustavi sve* i *Obriši*.
+  - *Novi speedtest*: računala, testovi, procjena prometa i *Pokreni*. Nakon pokretanja stranica se vraća na popis računala s porukom.
+  - *Postavke*: adresa MeshCentral servera te učitavanje Ookla speedtest.exe i iperf3.
+  - **Graf** se otvara umjesto popisa, s trakom: *← Natrag na računala*, ime računala, razdoblje, *Osvježi*, *Preuzmi PNG* i CSV tog računala.
+  - Nakon F5 otvara se ista podkartica, odnosno isti graf s istim razdobljem.
+
 ## 0.16.1
 - **Speedtest** – novi izgled, kao MeshCentralove stranice i tab *Pokretanje na više računala*. Funkcije i tekstovi su ostali isti.
   - Stranica preuzima MeshCentralove stilove, pa prati odabranu temu, svijetli/tamni način i vlastiti CSS, u novom i u klasičnom sučelju.

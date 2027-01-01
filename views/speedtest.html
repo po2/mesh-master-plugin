@@ -93,10 +93,25 @@
 <style>
     /* Only the layout and what MeshCentral's style sheets do not have: the look comes from MeshCentral (theme, dark mode) */
     html, body { height: 100%; }
-    body { margin: 0; overflow: auto; background: var(--page-bg, #fff) !important; font-size: 13px; }
+    body { margin: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--page-bg, #fff) !important; font-size: 13px; }
     html:not([data-bs-theme]) body { color: var(--page-color, #222); }     /* classic UI */
     body:not(.framed) { padding: 8px; box-sizing: border-box; font-family: Arial, Helvetica, sans-serif; }
-    .page { padding: 0 4px 16px; }
+    .mmtabs { flex: none; }
+    .page { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 4px; }
+    .pane { flex: 1; min-height: 0; display: none; flex-direction: column; }
+    .pane.on { display: flex; }
+    .scroll { flex: 1; min-height: 0; overflow: auto; padding-bottom: 12px; }
+    .pane > .tools { flex: none; margin-top: 0; }
+    #msg2:empty, #gMsg:empty { display: none; }
+    #msg2, #gMsg { flex: none; margin: 0 0 6px; }
+    /* the Speedtest page's own tabs: pills under Mesh Master's tabs */
+    .sub { flex: none; display: flex; flex-wrap: wrap; list-style: none; margin: 0 0 8px; padding: 0; gap: 4px; font-size: 13px; }
+    .sub .nav-link { padding: 4px 12px; cursor: pointer; }
+    html:not([data-bs-theme]) .sub a { display: block; padding: 4px 12px; border-radius: 4px; color: inherit; text-decoration: none; }
+    html:not([data-bs-theme]) .sub a.active { background: rgba(128, 128, 128, .25); font-weight: bold; }
+    #list th { position: sticky; top: 0; z-index: 1; background: var(--page-bg, #fff); }
+    .small { font-size: 11px; }
+    .test a { text-decoration: none !important; margin-left: 4px; }
     h2 { font-size: 20px; margin: 4px 0 10px; }
     .framed h2 { display: none; }
     h3 { font-size: 15px; font-weight: bold; margin: 18px 0 6px; }
@@ -128,7 +143,7 @@
     tr.sel > td { background: rgba(255, 193, 7, .22) !important; }
     #tests { width: auto; }
     #tests td { vertical-align: middle; border-bottom: none; padding: 3px 14px 3px 0; }
-    #list td:first-child { white-space: nowrap; }
+    #list td:first-child, td.nw { white-space: nowrap; }
     #tests input[type=text] { width: 260px; }
     .test { white-space: nowrap; }
     code { color: inherit; }
@@ -139,8 +154,8 @@
     .ok { color: #198754; }
     .warn { color: #d08000; }
     .run { color: #0d6efd; }
-    .on { color: #198754; }
-    .off { color: #999; }
+    span.on { color: #198754; }
+    span.off { color: #999; }
     .chart { position: relative; margin: 6px 0 14px; }
     .chart svg { display: block; width: 100%; }
     .chart .hit { cursor: crosshair; }
@@ -167,58 +182,81 @@
 </ul>
 <div class="page">
 <h2>Mesh Master</h2>
+<ul class="nav nav-pills sub" id="sub">
+    <li class="nav-item"><a class="nav-link" data-v="list" onclick="show('list')">Računala</a></li>
+    <li class="nav-item"><a class="nav-link" data-v="new" onclick="show('new')">Novi speedtest</a></li>
+    <li class="nav-item"><a class="nav-link" data-v="settings" onclick="show('settings')">Postavke</a></li>
+</ul>
 
-<div class="part">
-    <h3>Novi speedtest <span class="muted">(samo Windows računala; testovi se izvršavaju na samom računalu iz Task Schedulera i rezultati se spremaju na njemu)</span></h3>
+<!-- Računala: the toolbar stays, the table scrolls -->
+<div class="pane" id="pane-list">
+    <div class="tools style14"><input type="button" class="btn btn-primary btn-sm" value="Novi speedtest" onclick="show('new')" />
+        <input type="button" class="btn btn-secondary btn-sm" value="Osvježi rezultate (sva online računala)" onclick="refreshAll()" />
+        <label>Traži <input id="listSearch" type="search" placeholder="ime računala" style="width:180px" oninput="filterList()" /></label> <span id="listCount" class="muted"></span>
+        <span style="margin-left:auto">CSV svih računala: <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;id=all">brzina</a>, <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;kind=ping&amp;id=all">ping po minuti</a>, <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;kind=outages&amp;id=all">prekidi</a>, <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;kind=trace&amp;id=all">traceroute</a></span></div>
+    <div id="msg2"></div>
+    <div class="scroll"><table id="list"></table></div>
+</div>
+
+<!-- the graph of one computer, in place of the list -->
+<div class="pane" id="pane-graph">
+    <div class="tools style14"><input type="button" class="btn btn-secondary btn-sm" value="← Natrag na računala" onclick="closeGraph()" />
+        <b id="gTitle"></b>
+        <select id="range" onchange="graph.zoom = null; drawGraph(); remember()"><option value="15">zadnjih 15 min</option><option value="30">zadnjih 30 min</option><option value="60">zadnji 1 sat</option><option value="180">zadnja 3 sata</option><option value="360">zadnjih 6 sati</option><option value="720">zadnjih 12 sati</option><option value="1440">zadnja 24 sata</option><option value="4320">zadnja 3 dana</option><option value="10080" selected>zadnjih 7 dana</option><option value="21600">zadnjih 15 dana</option><option value="43200">zadnjih 30 dana</option><option value="0">sve</option></select>
+        <span id="zoomInfo"></span>
+        <input type="button" class="btn btn-secondary btn-sm" value="Osvježi" onclick="if (graph) refreshOne(graph.id)" />
+        <input type="button" class="btn btn-primary btn-sm" value="Preuzmi PNG" onclick="savePng()" />
+        <span style="margin-left:auto">CSV: <a id="gCsv">brzina</a>, <a id="gCsvP">ping</a>, <a id="gCsvO">prekidi</a>, <a id="gCsvT">traceroute</a></span></div>
+    <div id="gMsg"></div>
+    <div class="scroll" id="graphBox">
+        <div class="muted" style="font-size:12px">Povucite mišem preko grafa za prikaz samo tog razdoblja (dvoklik vraća cijeli raspon).</div>
+        <div class="legend" id="legend"></div>
+        <div id="pingSummary"></div>
+        <div class="chart" id="speedChart"></div>
+        <div class="chart" id="pingChart"></div>
+        <div class="chart" id="lossChart"></div>
+        <div class="chart" id="oraChart"></div>
+        <div id="traceBox"></div>
+        <div id="gNote" class="muted"></div>
+    </div>
+</div>
+
+<!-- Novi speedtest -->
+<div class="pane" id="pane-new">
+    <div class="scroll">
+    <div class="line muted">Samo Windows računala; testovi se izvršavaju na samom računalu iz Task Schedulera i rezultati se spremaju na njemu.</div>
+    <h3>Računala</h3>
     <div class="line">Grupa <select id="grp" onchange="renderPcs()"><option value="*">Sve grupe</option></select>
         &nbsp; Traži <input id="pcSearch" type="search" placeholder="ime računala" style="width:160px" oninput="renderPcs()" />
         &nbsp; <a onclick="checkAll(true)">označi sve</a> · <a onclick="checkAll(false)">ništa</a> &nbsp; <span id="pcCount" class="muted"></span></div>
     <div id="pcs" class="muted">Učitavam...</div>
-
+    <h3>Testovi</h3>
     <table id="tests"></table>
     <div class="line"><input type="button" class="btn btn-secondary btn-sm" value="+ Dodaj test" onclick="addTest()" /></div>
-    <div class="line"><label>Adresa MeshCentral servera (za test „Mesh server“ i preuzimanje speedtest.exe): <input id="meshUrl" type="text" size="50" oninput="meshUrlState.call(this)" /></label>
+    <div class="line muted" id="estimate"></div>
+    <div class="line muted small">Test „Mesh server“ i preuzimanje alata koriste adresu servera iz kartice Postavke: <span id="meshUrlShort"></span></div>
+    <div class="tools style14"><input type="button" class="btn btn-primary btn-sm" value="Pokreni na odabranim računalima" onclick="schedule()" />
+        <input type="button" class="btn btn-secondary btn-sm" value="Odustani" onclick="show('list')" /> <span id="msg"></span></div>
+    </div>
+</div>
+
+<!-- Postavke: what is rarely changed -->
+<div class="pane" id="pane-settings">
+    <div class="scroll">
+    <h3>Adresa MeshCentral servera</h3>
+    <div class="line muted">Za test „Mesh server“ i za preuzimanje speedtest.exe i iperf3 s MeshCentral servera. Koriste je sva računala i svi administratori.</div>
+    <div class="line"><input id="meshUrl" type="text" size="60" oninput="meshUrlState.call(this); meshUrlShort()" />
         <input type="button" class="btn btn-secondary btn-sm" value="Spremi" onclick="saveMeshUrl()" /> <span id="meshUrlMsg"></span>
         <div class="muted" id="meshUrlState"></div></div>
-    <div class="line muted" id="estimate"></div>
-    <div class="tools style14"><input type="button" class="btn btn-primary btn-sm" value="Pokreni na odabranim računalima" onclick="schedule()" /> <span id="msg"></span></div>
-</div>
 
-<div class="part">
-    <h3>Računala sa speedtestom</h3>
-    <div class="tools style14"><input type="button" class="btn btn-secondary btn-sm" value="Osvježi rezultate (sva online računala)" onclick="refreshAll()" />
-    <label>Traži <input id="listSearch" type="search" placeholder="ime računala" style="width:180px" oninput="filterList()" /></label> <span id="listCount" class="muted"></span>
-    <span style="margin-left:auto">CSV svih računala: <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;id=all">brzina</a>, <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;kind=ping&amp;id=all">ping po minuti</a>, <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;kind=outages&amp;id=all">prekidi</a>, <a href="pluginadmin.ashx?pin=meshmaster&amp;api=stcsv&amp;kind=trace&amp;id=all">traceroute</a></span> <span id="msg2"></span></div>
-    <table id="list"></table>
-</div>
-
-<div class="part" id="graphBox" style="display:none">
-    <h3 id="gTitle"></h3>
-    <div class="tools style14"><select id="range" onchange="graph.zoom = null; drawGraph()"><option value="15">zadnjih 15 min</option><option value="30">zadnjih 30 min</option><option value="60">zadnji 1 sat</option><option value="180">zadnja 3 sata</option><option value="360">zadnjih 6 sati</option><option value="720">zadnjih 12 sati</option><option value="1440">zadnja 24 sata</option><option value="4320">zadnja 3 dana</option><option value="10080" selected>zadnjih 7 dana</option><option value="21600">zadnjih 15 dana</option><option value="43200">zadnjih 30 dana</option><option value="0">sve</option></select>
-    <span id="zoomInfo"></span>
-    <input type="button" class="btn btn-primary btn-sm" value="Preuzmi PNG" onclick="savePng()" /> <span>CSV: <a id="gCsv">brzina</a>, <a id="gCsvP">ping</a>, <a id="gCsvO">prekidi</a>, <a id="gCsvT">traceroute</a></span>
-    <input type="button" class="btn btn-secondary btn-sm" style="margin-left:auto" value="Zatvori" onclick="closeGraph()" /></div>
-    <div class="muted" style="font-size:12px">Povucite mišem preko grafa za prikaz samo tog razdoblja (dvoklik vraća cijeli raspon).</div>
-    <div class="legend" id="legend"></div>
-    <div id="pingSummary"></div>
-    <div class="chart" id="speedChart"></div>
-    <div class="chart" id="pingChart"></div>
-    <div class="chart" id="lossChart"></div>
-    <div class="chart" id="oraChart"></div>
-    <div id="traceBox"></div>
-    <div id="gNote" class="muted"></div>
-</div>
-
-<div class="part">
     <h3>Ookla speedtest.exe <span id="tool" class="muted"></span></h3>
     <div class="line muted">Za test „Ookla speedtest.net“ računalo prvo pokuša instalirati Ookla Speedtest CLI preko wingeta. Ako to ne uspije, preuzima ga s MeshCentral servera: preuzmite „Speedtest CLI“ za Windows (.zip) sa stranice speedtest.net/apps/cli i učitajte ga ovdje (može .zip ili speedtest.exe). Ookla CLI se koristi prema Ooklinim uvjetima korištenja.</div>
     <div class="line"><input id="toolFile" type="file" accept=".zip,.exe" /> <input type="button" class="btn btn-secondary btn-sm" value="Učitaj na server" onclick="uploadTool()" /> <span id="toolMsg"></span></div>
-</div>
 
-<div class="part">
     <h3>iperf3 <span id="iperfTool" class="muted"></span></h3>
     <div class="line muted">Za test „iperf3“ treba vaš iperf3 server (npr. na Linuxu: <code>iperf3 -s</code>, zadani port 5201; server odjednom radi samo jedno mjerenje, pa računalo kod zauzetog servera pokuša ponovno). Računalo iperf3 klijent prvo pokuša instalirati preko wingeta (paket ar51an.iPerf3), a ako to ne uspije, preuzima ga s MeshCentral servera: učitajte ovdje .zip s iperf3.exe i pripadnim DLL datotekama (npr. s github.com/ar51an/iperf3-win-builds) ili samo iperf3.exe.</div>
     <div class="line"><input id="iperfFile" type="file" accept=".zip,.exe" /> <input type="button" class="btn btn-secondary btn-sm" value="Učitaj na server" onclick="uploadTool('iperf')" /> <span id="iperfMsg"></span></div>
+    </div>
 </div>
 </div>
 
@@ -243,7 +281,19 @@ function mmStyle(root) {
 }
 mmStyle(document.body);
 new MutationObserver(function (ms) { ms.forEach(function (m) { m.addedNodes.forEach(function (n) { if (n.nodeType == 1) mmStyle(n.parentNode || n); }); }); }).observe(document.body, { childList: true, subtree: true });
-var pcs = [], checked = {}, data = { nodes: [] }, graph = null, pollTimer = null;
+var pcs = [], checked = {}, data = { nodes: [] }, graph = null, pollTimer = null, view = 'list';
+// the page's own tabs (and the graph in place of the list); remembered for F5
+function show(v) {
+    view = v;
+    ['list', 'graph', 'new', 'settings'].forEach(function (x) { document.getElementById('pane-' + x).classList.toggle('on', x == v); });
+    var tabs = document.querySelectorAll('#sub a');
+    for (var i = 0; i < tabs.length; i++) { var on = tabs[i].getAttribute('data-v') == (v == 'graph' ? 'list' : v); tabs[i].classList.toggle('active', on); if (on) tabs[i].setAttribute('aria-current', 'page'); else tabs[i].removeAttribute('aria-current'); }
+    if (v != 'graph' && graph) { graph = null; refresh(); }
+    remember();
+}
+function remember() {
+    try { sessionStorage.setItem('meshmasterStView', view == 'graph' && graph ? 'graph:' + document.getElementById('range').value + ':' + graph.id : view); } catch (ex) { }
+}
 var COLORS = ['#1f6fb4', '#2ca02c', '#9467bd', '#ff7f0e', '#8c564b', '#17becf', '#e377c2', '#7f7f7f', '#bcbd22', '#0b3d6b'];
 var TYPES = [['ookla', 'Ookla speedtest.net'], ['mesh', 'Mesh server'], ['ping', 'Ping'], ['httpdown', 'HTTP download'], ['httpup', 'HTTP upload'], ['iperf', 'iperf3'], ['oracle', 'Oracle (listener)'], ['trace', 'Traceroute']];
 var OP = { running: 'u tijeku', queued: 'čeka spajanje', done: 'gotovo', error: 'greška' };
@@ -256,6 +306,20 @@ function get(api, extra) { return fetch(BASE + '&api=' + api + (extra || ''), { 
 function post(params) {
     return fetch(BASE, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-MeshMaster': '1' }, body: new URLSearchParams(params).toString() })
         .then(function (r) { return r.json(); });
+}
+// the test in a few words (the full label is in the tooltip)
+function short(t) {
+    switch (t.type) {
+        case 'ookla': return 'Ookla';
+        case 'mesh': return 'Mesh server';
+        case 'ping': return 'Ping ' + t.target;
+        case 'trace': return 'Traceroute ' + t.target;
+        case 'httpdown': return 'HTTP download';
+        case 'httpup': return 'HTTP upload';
+        case 'oracle': return 'Oracle ' + t.target;
+        case 'iperf': return 'iperf3 ' + t.target;
+    }
+    return label(t);
 }
 function label(t) {
     switch (t.type) {
@@ -427,7 +491,9 @@ function schedule() {
         var h = '<span class="ok">Postavlja se na ' + r.started + ' računala' + (r.queued ? ', ' + r.queued + ' čeka da se spoje' : '') + '.</span>';
         if (r.errors && r.errors.length) h += ' <span class="err">' + esc(r.errors.join('; ')) + '</span>';
         if (once && r.started) h += ' <span class="muted">Jednokratno mjerenje kreće odmah; rezultat se sam preuzme kad završi.</span>';
-        msg.innerHTML = h;
+        msg.innerHTML = '';
+        show('list');
+        document.getElementById('msg2').innerHTML = h;
         refresh();
     });
 }
@@ -490,6 +556,7 @@ function lastText(r) {
     return h + parts.join(' · ');
 }
 var savedMeshUrl = '';
+function meshUrlShort() { var el = document.getElementById('meshUrlShort'); if (el) el.textContent = document.getElementById('meshUrl').value.trim() || '(nije upisana)'; }
 function meshUrlState() {
     var v = document.getElementById('meshUrl').value.trim(), el = document.getElementById('meshUrlState');
     if (this && this.id == 'meshUrl') document.getElementById('meshUrlMsg').textContent = '';
@@ -515,7 +582,7 @@ function refresh() {
         var mu = document.getElementById('meshUrl');
         savedMeshUrl = d.meshUrl || '';
         if (!mu.value) mu.value = savedMeshUrl || new URL('meshmaster-speedtest/', location.href).href;
-        meshUrlState();
+        meshUrlState(); meshUrlShort();
         document.getElementById('iperfTool').innerHTML = d.iperfTool ? '– na serveru: ' + (d.iperfTool.kind == 'zip' ? '.zip, ' : 'iperf3.exe, ') + Math.round(d.iperfTool.size / 1024) + ' KB, učitan ' + fmt(d.iperfTool.time) : '– nije učitan na server';
         document.getElementById('tool').innerHTML = d.tool ? '– na serveru: ' + Math.round(d.tool.size / 1024) + ' KB, učitan ' + fmt(d.tool.time) : '– nije učitan na server';
         var now = Date.now(), busy = false;
@@ -527,12 +594,12 @@ function refresh() {
             (n.tests || []).forEach(function (t) {
                 var exp = Date.parse(t.until) <= now;
                 if (t.once) {
-                    tests += '<div class="test' + (t.done || exp ? ' muted' : '') + '">' + esc(label(t)) + ' · jednokratno · ' + (t.done ? 'izvršeno ' + esc(fmt(t.done)) : exp ? 'nije izvršeno' : '<span class="run">čeka izvršavanje</span>')
-                        + (t.done || exp ? '' : ' · <a onclick="stopTest(\'' + n.id + '\',\'' + esc(t.id) + '\')" title="Otkaži">otkaži</a>') + '</div>';
+                    tests += '<div class="test' + (t.done || exp ? ' muted' : '') + '" title="' + esc(label(t) + ' · jednokratno · ' + (t.done ? 'izvršeno ' + fmt(t.done) : exp ? 'nije izvršeno' : 'čeka izvršavanje')) + '">' + esc(short(t)) + ' · ' + (t.done ? 'izvršeno' : exp ? 'nije izvršeno' : '<span class="run">čeka</span>')
+                        + (t.done || exp ? '' : '<a onclick="stopTest(\'' + n.id + '\',\'' + esc(t.id) + '\')" title="Otkaži ovaj test">✕</a>') + '</div>';
                     return;
                 }
-                tests += '<div class="test' + (exp ? ' muted' : '') + '">' + esc(label(t)) + (t.type == 'ping' ? '' : ' · ' + t.interval + ' min') + ' · ' + (exp ? 'završio ' : 'do ') + esc(fmt(t.until))
-                    + (exp ? '' : ' · <a onclick="stopTest(\'' + n.id + '\',\'' + esc(t.id) + '\')" title="Zaustavi ovaj test">zaustavi</a>') + '</div>';
+                tests += '<div class="test' + (exp ? ' muted' : '') + '" title="' + esc(label(t) + (t.type == 'ping' ? '' : ' · svakih ' + t.interval + ' min') + ' · ' + (exp ? 'završio ' : 'do ') + fmt(t.until)) + '">' + esc(short(t)) + ' · ' + (t.type == 'ping' ? 'neprekidno' : t.interval + ' min') + (exp ? ' · završio' : '')
+                    + (exp ? '' : '<a onclick="stopTest(\'' + n.id + '\',\'' + esc(t.id) + '\')" title="Zaustavi ovaj test">✕</a>') + '</div>';
             });
             if (!tests) tests = '<span class="muted">nema</span>';
             var hasSpeed = (n.tests || []).some(function (t) { return t.type != 'ping' && t.type != 'trace'; }) || n.cached > 0;
@@ -559,10 +626,8 @@ function refresh() {
             }
             if (hasTrace || n.remoteTraceCount) cnt += (cnt ? '<br />' : '') + 'traceroute: ' + (n.cachedTr || 0) + (n.remoteTraceCount != null && n.remoteTraceCount > (n.cachedTr || 0) ? ' <span class="muted">(na računalu ' + n.remoteTraceCount + ')</span>' : '');
             cnt += (n.fetched ? '<br /><span class="muted">preuzeto ' + fmt(n.fetched) + '</span>' : '');
-            h += '<tr data-name="' + esc(n.name) + '"' + (graph && graph.id == n.id ? ' class="sel"' : '') + '><td><span class="' + (n.online ? 'on' : 'off') + '" title="' + (n.online ? 'Online' : 'Offline') + '">●</span> ' + esc(n.name) + '</td><td>' + esc(n.mesh) + '</td><td>' + tests + '</td><td>' + (hasSpeed || (!n.pingSum && !n.traceLast) ? lastText(last) : '') + lastPing(n) + lastTrace(n) + '</td><td>' + cnt + '</td><td>' + st + '</td><td>'
-                + '<a onclick="refreshOne(\'' + n.id + '\')">Osvježi</a> · <a onclick="openGraph(\'' + n.id + '\')">Graf</a> · CSV: <a href="' + BASE + '&api=stcsv&id=' + encodeURIComponent(n.id) + '">brzina</a>, <a href="' + BASE + '&api=stcsv&kind=ping&id=' + encodeURIComponent(n.id) + '">ping</a>, <a href="' + BASE + '&api=stcsv&kind=outages&id=' + encodeURIComponent(n.id) + '">prekidi</a>'
-                + (hasTrace ? ', <a href="' + BASE + '&api=stcsv&kind=trace&id=' + encodeURIComponent(n.id) + '">traceroute</a>' : '')
-                + ' · <a onclick="stopAll(\'' + n.id + '\')">Zaustavi sve</a> · <a onclick="del(\'' + n.id + '\')">Obriši</a></td></tr>';
+            h += '<tr data-name="' + esc(n.name) + '"><td><span class="' + (n.online ? 'on' : 'off') + '" title="' + (n.online ? 'Online' : 'Offline') + '">●</span> ' + esc(n.name) + '</td><td>' + esc(n.mesh) + '</td><td>' + tests + '</td><td>' + (hasSpeed || (!n.pingSum && !n.traceLast) ? lastText(last) : '') + lastPing(n) + lastTrace(n) + '</td><td>' + cnt + '</td><td>' + st + '</td><td class="nw">'
+                + '<a onclick="openGraph(\'' + n.id + '\')" title="Graf, tablice i CSV ovog računala">Graf</a> · <a onclick="refreshOne(\'' + n.id + '\')" title="Preuzmi nove rezultate s računala">Osvježi</a><br /><a onclick="stopAll(\'' + n.id + '\')">Zaustavi sve</a> · <a onclick="del(\'' + n.id + '\')">Obriši</a></td></tr>';
         });
         document.getElementById('list').innerHTML = h;
         filterList();
@@ -572,9 +637,9 @@ function refresh() {
     });
 }
 function act(params, done) {
-    var m = document.getElementById('msg2');
+    var m = document.getElementById(view == 'graph' ? 'gMsg' : 'msg2');
     post(params).then(function (r) {
-        m.innerHTML = r.error ? ' <span class="err">' + esc(r.error) + '</span>' : (r.errors && r.errors.length ? ' <span class="err">' + esc(r.errors.join('; ')) + '</span>' : '');
+        m.innerHTML = r.error ? '<span class="err">' + esc(r.error) + '</span>' : (r.errors && r.errors.length ? ' <span class="err">' + esc(r.errors.join('; ')) + '</span>' : '');
         refresh();
         if (done) done(r);
     });
@@ -605,21 +670,23 @@ function uploadTool(kind) {
 
 function openGraph(id) {
     get('strows', '&id=' + encodeURIComponent(id)).then(function (d) {
-        if (d.error) { document.getElementById('msg2').innerHTML = ' <span class="err">' + esc(d.error) + '</span>'; return; }
-        graph = { id: id, d: d, zoom: (graph && graph.id == id) ? graph.zoom : null };
-        document.getElementById('graphBox').style.display = '';
-        document.getElementById('gTitle').textContent = 'Graf – ' + d.name;
+        if (d.error) { document.getElementById('msg2').innerHTML = '<span class="err">' + esc(d.error) + '</span>'; if (view == 'graph') show('list'); return; }
+        var again = graph && graph.id == id;
+        graph = { id: id, d: d, zoom: again ? graph.zoom : null };
+        if (!again) document.getElementById('gMsg').innerHTML = '';
+        show('graph');
+        document.getElementById('gTitle').textContent = d.name;
         document.getElementById('gCsv').href = BASE + '&api=stcsv&id=' + encodeURIComponent(id);
         document.getElementById('gCsvP').href = BASE + '&api=stcsv&kind=ping&id=' + encodeURIComponent(id);
         document.getElementById('gCsvO').href = BASE + '&api=stcsv&kind=outages&id=' + encodeURIComponent(id);
         document.getElementById('gCsvT').href = BASE + '&api=stcsv&kind=trace&id=' + encodeURIComponent(id);
         graph.d.tr = graph.d.tr || [];
         drawGraph();
-        refresh();
-        document.getElementById('graphBox').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (!again) document.getElementById('graphBox').scrollTop = 0;
+        remember();
     });
 }
-function closeGraph() { graph = null; document.getElementById('graphBox').style.display = 'none'; refresh(); }
+function closeGraph() { show('list'); }
 // after "Osvježi": redraw the open graph once the new results are on the server
 function waitGraph(id) {
     if (!graph || graph.id != id) return;
@@ -1091,7 +1158,14 @@ window.addEventListener('resize', function () { if (graph) drawGraph(); });
 
 addTest('ookla');
 loadPcs();
-refresh();
+(function () {
+    var v = 'list';
+    try { v = sessionStorage.getItem('meshmasterStView') || 'list'; } catch (ex) { }
+    var g = /^graph:(\d+):(.+)$/.exec(v);
+    if (g) { document.getElementById('range').value = g[1]; show('list'); refresh().then(function () { openGraph(g[2]); }); return; }
+    show(['list', 'new', 'settings'].indexOf(v) >= 0 ? v : 'list');
+    refresh();
+})();
 </script>
 </body>
 </html>
