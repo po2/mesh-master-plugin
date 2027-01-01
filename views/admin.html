@@ -125,10 +125,12 @@
     .row2 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 6px 0; }
     label { margin: 0; }
     .row2 label, .tools label { white-space: nowrap; }
-    .tools select, .tools input[type=text], .tools input[type=number], .row2 select, .row2 input[type=text], .row2 input[type=number], .row2 input[type=search], .row2 input[type=file], .grid select { width: auto; max-width: 100%; display: inline-block; vertical-align: middle; }
-    .row2 .form-control-sm, .row2 .form-select-sm, .tools .form-select-sm, .grid .form-select-sm { min-height: 0; padding-top: 2px; padding-bottom: 2px; }
+    .tools select, .tools input[type=text], .tools input[type=number], .tools input[type=file], .row2 select, .row2 input[type=text], .row2 input[type=number], .row2 input[type=search], .row2 input[type=file], .grid select { width: auto; max-width: 100%; display: inline-block; vertical-align: middle; }
+    .row2 .form-control-sm, .tools .form-control-sm, .row2 .form-select-sm, .tools .form-select-sm, .grid .form-select-sm { min-height: 0; padding-top: 2px; padding-bottom: 2px; }
     .row2 .form-select-sm, .tools .form-select-sm, .grid .form-select-sm { padding-right: 28px; }
-    input[type=file].form-control-sm { padding: 0; }
+    /* the file field: Bootstrap's own sizes, so that "Choose File" and the file name are centred */
+    input[type=file].form-control { width: auto; display: inline-block; vertical-align: middle; height: auto; min-height: 0; padding: 2px 8px; line-height: 1.5; }
+    input[type=file].form-control::file-selector-button { padding: 2px 8px; margin: -2px 8px -2px -8px; height: auto; }
     .opts { margin: 8px 0 4px; }
     .grid { display: flex; gap: 12px; }
     .grid > div { flex: 1; min-width: 0; }

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.18.1
+- Ispravak: na kartici *Spremljene skripte* polje za odabir datoteke više ne zauzima cijeli red, pa su *Naziv*, *Opis* i *Učitaj na server* opet u istom redu. Polja za datoteku (i na Speedtestu, u *Postavkama*) imaju istu visinu kao ostala polja, a „Choose File“ i ime datoteke su okomito centrirani.
+
 ## 0.18.0
 - **Pokretanje na više računala** – nova organizacija stranice, s manje skrolanja (kao Speedtest). Funkcije i tekstovi su ostali isti.
   - Podkartice **Poslovi** (otvara se prva), **Novo pokretanje** i **Spremljene skripte**.

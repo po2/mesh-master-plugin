@@ -129,7 +129,9 @@
     /* MeshCentral's fields, small and in the line of text */
     select.form-select, input.form-control { width: auto; max-width: 100%; display: inline-block; vertical-align: middle; min-height: 0; padding-top: 2px; padding-bottom: 2px; }
     select.form-select { padding-right: 28px; }
-    input[type=file].form-control { padding: 0; }
+    /* the file field: Bootstrap's own sizes, so that "Choose File" and the file name are centred */
+    input[type=file].form-control { width: auto; display: inline-block; vertical-align: middle; height: auto; min-height: 0; padding: 2px 8px; line-height: 1.5; }
+    input[type=file].form-control::file-selector-button { padding: 2px 8px; margin: -2px 8px -2px -8px; height: auto; }
     input[type=checkbox].form-check-input { margin-top: 0; vertical-align: middle; }
     .btn-sm { vertical-align: middle; }
     #pcs { max-height: 190px; overflow: auto; border: 1px solid rgba(128, 128, 128, .5); border-radius: 4px; padding: 4px 8px; margin: 4px 0; columns: 3 240px; }
